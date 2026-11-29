@@ -5,7 +5,7 @@
 // the total chain length stays constant as the gear changes.
 
 import { useEffect, useRef, useState } from "react";
-import { RollerChain, sprocketOutline } from "./DrivetrainParts";
+import { AngularMotionBlur, LacedSpokes, RollerChain, sprocketOutline } from "./DrivetrainParts";
 import { PALETTE } from "./GearChart";
 
 const PITCH = 12.7; // chain pitch, mm (½")
@@ -343,7 +343,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
     typeof window !== "undefined" &&
     !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   // Wide outlined spoke "blades" (rounded bars) from rInner to rOuter, evenly
-  // spaced — used for the crank spider and the three-spoke rear wheel. offsetDeg
+  // spaced — used for the crank spider. offsetDeg
   // rotates the whole set (the spider sits 45° off the crank arm).
   const blades = (
     cx: number,
@@ -395,6 +395,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   // untouched so speed changes never restart the spin.
   const [w, s, c, cassette] = spin.current;
   const stopped = reduceMotion || playMode === "paused";
+  const wheelBlurDegrees = stopped ? 0 : 360 / cogPeriod / 60;
   w.vel = stopped ? 0 : -360 / cogPeriod;
   w.cx = R.x;
   w.cy = R.y;
@@ -494,8 +495,13 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
           <g ref={wheelRef}>
             <circle cx={R.x} cy={R.y} r={wheelR - tireW / 2} className="dt-tire" style={{ strokeWidth: tireW }} />
             <circle cx={R.x} cy={R.y} r={wheelR - tireW} className="dt-rim" />
-            {/* three-spoke design so the spin is legible */}
-            {blades(R.x, R.y, rrMax + 8, wheelR - tireW, 3, 18, "dt-wheel-spoke")}
+            {/* 36 spokes, laced three-cross between two hub flanges and the rim. */}
+            <LacedSpokes
+              cx={R.x} cy={R.y} rimRadius={wheelR - tireW}
+              // A 1/60-second shutter softens temporal aliasing at real-time
+              // wheel speeds. Paused/reduced-motion views remain fully sharp.
+              blurDegrees={wheelBlurDegrees}
+            />
             {/* tire valve: a stem on the rim (pointing at the hub) with a nut at
                 its base — an asymmetric marker that makes the wheel's rotation
                 easy to follow. Resting at 9 o'clock keeps it in the visible
@@ -506,10 +512,10 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
               const base = onCircle(R, rimBed, Math.PI);
               const tip = onCircle(R, rimBed - valveLen, Math.PI);
               return (
-                <>
+                <AngularMotionBlur cx={R.x} cy={R.y} blurDegrees={wheelBlurDegrees} exposureClassName="dt-valve-exposure">
                   <path d={capsule(base, tip, 3.5)} className="dt-valve" />
                   <circle cx={base.x} cy={base.y} r={6} className="dt-valve" />
-                </>
+                </AngularMotionBlur>
               );
             })()}
           </g>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, cleanup } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { RollerChain, sprocketOutline } from "./DrivetrainParts";
+import { LacedSpokes, RollerChain, sprocketOutline } from "./DrivetrainParts";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -37,4 +37,44 @@ it("renders an even, alternating loop of plates and pins from SVG route geometry
     Reflect.deleteProperty(SVGElement.prototype, "getTotalLength");
     Reflect.deleteProperty(SVGElement.prototype, "getPointAtLength");
   }
+});
+
+it("laces 36 unique rim holes to two 18-hole flanges with alternating three-cross tangency", () => {
+  const { container } = render(<svg><LacedSpokes cx={410} cy={0} rimRadius={320} /></svg>);
+  const spokes = Array.from(container.querySelectorAll(".dt-wheel-spoke"));
+  expect(spokes).toHaveLength(36);
+  expect(container.querySelectorAll(".dt-spoke-nipple")).toHaveLength(36);
+  expect(new Set(spokes.map(s => `${s.getAttribute("x2")},${s.getAttribute("y2")}`)).size).toBe(36);
+  for (const [side, cls] of [".dt-spokes-far", ".dt-spokes-near"].entries()) {
+    const flangeSpokes = Array.from(container.querySelectorAll(`${cls} .dt-wheel-spoke`));
+    expect(flangeSpokes).toHaveLength(18);
+    expect(new Set(flangeSpokes.map(s => `${Number(s.getAttribute("x1")).toFixed(5)},${Number(s.getAttribute("y1")).toFixed(5)}`)).size).toBe(18);
+    flangeSpokes.forEach((s, i) => {
+      const hx = Number(s.getAttribute("x1")) - 410;
+      const hy = Number(s.getAttribute("y1"));
+      const rx = Number(s.getAttribute("x2")) - 410;
+      const ry = Number(s.getAttribute("y2"));
+      expect(Math.hypot(hx, hy)).toBeCloseTo(side === 0 ? 30 : 28);
+      expect(Math.hypot(rx, ry)).toBeCloseTo(320);
+      const cross = hx * ry - hy * rx;
+      const dot = hx * rx + hy * ry;
+      expect(Math.atan2(cross, dot)).toBeCloseTo((i % 2 ? 1 : -1) * Math.PI / 3);
+    });
+  }
+});
+
+it("integrates angular spoke exposures at speed and restores a sharp wheel when stopped", () => {
+  const { container, rerender } = render(<svg><LacedSpokes cx={410} cy={0} rimRadius={320} blurDegrees={24} /></svg>);
+  const exposures = Array.from(container.querySelectorAll(".dt-spoke-exposure"));
+  expect(exposures).toHaveLength(25);
+  expect(exposures.reduce((sum, el) => sum + Number(el.getAttribute("opacity")), 0)).toBeCloseTo(1);
+  expect(exposures[0].getAttribute("transform")).toContain("410 0)");
+  expect(exposures[0].getAttribute("transform")).not.toEqual(exposures[24].getAttribute("transform"));
+  rerender(<svg><LacedSpokes cx={410} cy={0} rimRadius={320} blurDegrees={0} /></svg>);
+  const sharp = container.querySelectorAll(".dt-spoke-exposure");
+  expect(sharp).toHaveLength(1);
+  expect(sharp[0].getAttribute("opacity")).toBe("1");
+  expect(sharp[0].getAttribute("transform")).toBe("rotate(0 410 0)");
+  rerender(<svg><LacedSpokes cx={410} cy={0} rimRadius={320} blurDegrees={1000} /></svg>);
+  expect(container.querySelectorAll(".dt-spoke-exposure")).toHaveLength(41);
 });

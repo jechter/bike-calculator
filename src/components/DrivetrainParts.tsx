@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
 /** Stylized roller-chain tooth profile: one rounded crown per specified tooth. */
 export function sprocketOutline(teeth: number, radius: number, cx = 0, cy = 0) {
@@ -81,5 +81,57 @@ export function RollerChain({ d, velocity }: { d: string; velocity: number }) {
         <circle cx="12.7" r="1.35" className="dt-link-pin" />
       </g>; })}
     </g>
+  </g>;
+}
+
+/** Conventional 36-hole, three-cross rear wheel: 18 spokes per flange,
+ * alternating leading/trailing. Three flange-hole intervals = 60° of tangency.
+ * The half-hole rim offset leaves the valve between neighboring nipples. */
+export function LacedSpokes({ cx, cy, rimRadius, blurDegrees = 0 }: {
+  cx: number; cy: number; rimRadius: number; blurDegrees?: number;
+}) {
+  return <g className="dt-laced-wheel" data-lacing="36-spoke-3-cross">
+    <AngularMotionBlur cx={cx} cy={cy} blurDegrees={blurDegrees} exposureClassName="dt-spoke-exposure">
+    {[0, 1].map(side => {
+      const flangeRadius = side === 0 ? 30 : 28;
+      return <g key={side} className={side === 0 ? "dt-spokes-far" : "dt-spokes-near"}>
+        <circle cx={cx} cy={cy} r={flangeRadius} className="dt-hub-flange" />
+        {Array.from({ length: 18 }, (_, i) => {
+          const rimAngle = (2 * i + side + 0.5) * 2 * Math.PI / 36;
+          const hubAngle = rimAngle + (i % 2 ? -1 : 1) * Math.PI / 3;
+          const hx = cx + flangeRadius * Math.cos(hubAngle);
+          const hy = cy + flangeRadius * Math.sin(hubAngle);
+          const rx = cx + rimRadius * Math.cos(rimAngle);
+          const ry = cy + rimRadius * Math.sin(rimAngle);
+          return <g key={i}>
+            <line x1={hx} y1={hy} x2={rx} y2={ry} className="dt-wheel-spoke" />
+            <circle cx={hx} cy={hy} r={1.4} className="dt-spoke-head" />
+            <circle cx={rx} cy={ry} r={1.6} className="dt-spoke-nipple" />
+          </g>;
+        })}
+      </g>;
+    })}
+    </AngularMotionBlur>
+  </g>;
+}
+
+/** Reuse the same angular exposure for wheel details such as spokes and valve. */
+export function AngularMotionBlur({ cx, cy, blurDegrees = 0, children, exposureClassName = "dt-angular-exposure" }: {
+  cx: number; cy: number; blurDegrees?: number; children: ReactNode; exposureClassName?: string;
+}) {
+  const id = useId();
+  // Midpoint shutter samples, normalized to avoid darkening moving details.
+  // Cap exposure consistently with the wheel's repeating lacing pattern.
+  const angle = Number.isFinite(blurDegrees) ? Math.max(0, Math.min(40, blurDegrees)) : 0;
+  const samples = angle < 0.5 ? 1 : Math.ceil(angle) + 1;
+  return <g data-blur-degrees={angle}>
+    <defs><g id={id}>{children}</g></defs>
+    {Array.from({ length: samples }, (_, i) => <use
+      key={i}
+      href={`#${id}`}
+      className={exposureClassName}
+      transform={`rotate(${samples === 1 ? 0 : ((i + 0.5) / samples - 0.5) * angle} ${cx} ${cy})`}
+      opacity={1 / samples}
+    />)}
   </g>;
 }

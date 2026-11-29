@@ -1,0 +1,85 @@
+import { useLayoutEffect, useRef, useState } from "react";
+
+/** Stylized roller-chain tooth profile: one rounded crown per specified tooth. */
+export function sprocketOutline(teeth: number, radius: number, cx = 0, cy = 0) {
+  const pitch = 2 * Math.PI / teeth;
+  const point = (angle: number, r: number) =>
+    `${cx + Math.cos(angle) * r} ${cy + Math.sin(angle) * r}`;
+  return Array.from({ length: teeth }, (_, i) => {
+    const a = i * pitch;
+    return `${i ? "L" : "M"} ${point(a - pitch * 0.5, radius - 3.5)} ` +
+      `Q ${point(a - pitch * 0.27, radius - 3.5)} ${point(a - pitch * 0.16, radius + 2.6)} ` +
+      `Q ${point(a, radius + 3.5)} ${point(a + pitch * 0.16, radius + 2.6)} ` +
+      `Q ${point(a + pitch * 0.27, radius - 3.5)} ${point(a + pitch * 0.5, radius - 3.5)}`;
+  }).join(" ") + " Z";
+}
+
+/** Sample the same closed route used by the original schematic. Keeping an even
+ * number of links lets inner/outer plates alternate through the closing joint.
+ * SVG geometry is sampled only when the route changes, not on every frame. */
+export function RollerChain({ d, velocity }: { d: string; velocity: number }) {
+  const path = useRef<SVGPathElement>(null);
+  const links = useRef<SVGGElement>(null);
+  const motion = useRef({ velocity, offset: 0 });
+  motion.current.velocity = velocity;
+  const [route, setRoute] = useState<{ x: number; y: number }[]>([]);
+  const [count, setCount] = useState(0);
+  useLayoutEffect(() => {
+    const el = path.current;
+    // Non-browser renderers (including jsdom) do not implement SVG geometry.
+    if (!el?.getTotalLength || !el.getPointAtLength) return;
+    const length = el.getTotalLength();
+    if (!Number.isFinite(length) || length <= 0) return;
+    const samples = Math.ceil(length / 1.5);
+    setRoute(Array.from({ length: samples }, (_, i) => {
+      const p = el.getPointAtLength(i * length / samples);
+      return { x: p.x, y: p.y };
+    }));
+    setCount(Math.max(4, Math.round(length / 12.7 / 2) * 2));
+    motion.current.offset = 0;
+  }, [d]);
+
+  useLayoutEffect(() => {
+    if (!route.length || !count) return;
+    let raf = 0;
+    let last: number | undefined;
+    const point = (fraction: number) => {
+      const index = ((fraction % 1 + 1) % 1) * route.length;
+      const a = route[Math.floor(index)];
+      const b = route[(Math.floor(index) + 1) % route.length];
+      const t = index % 1;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    };
+    const tick = (time: number) => {
+      const m = motion.current;
+      // Velocity is in links/second. Clamp time after a background-tab pause.
+      if (last !== undefined) m.offset = (m.offset + m.velocity * Math.min((time - last) / 1000, 0.1)) % count;
+      last = time;
+      Array.from(links.current?.children ?? []).forEach((el) => {
+        const i = Number(el.getAttribute("data-link-index"));
+        const a = point((i + m.offset) / count);
+        const b = point((i + 1 + m.offset) / count);
+        const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+        el.setAttribute("transform", `translate(${a.x} ${a.y}) rotate(${angle}) scale(${Math.hypot(b.x - a.x, b.y - a.y) / 12.7} 1)`);
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    tick(performance.now());
+    return () => cancelAnimationFrame(raf);
+  }, [route, count]);
+
+  return <g className="dt-roller-chain">
+    <path ref={path} d={d} className="dt-chain" visibility={route.length ? "hidden" : undefined} />
+    <g ref={links}>
+      {/* Paint all inner plates first, then outer plates. Route order alone
+          incorrectly covers one end of each outer plate with an inner plate. */}
+      {Array.from({ length: count }, (_, order) => {
+        const i = order < count / 2 ? order * 2 : (order - count / 2) * 2 + 1;
+        return <g key={i} data-link-index={i} className={i % 2 ? "dt-link dt-link-outer" : "dt-link dt-link-inner"}>
+        <path d="M 0 -3.5 C 3 -3.5 3.7 -2.2 6.35 -2.2 S 9.7 -3.5 12.7 -3.5 A 3.5 3.5 0 0 1 12.7 3.5 C 9.7 3.5 9 2.2 6.35 2.2 S 3 3.5 0 3.5 A 3.5 3.5 0 0 1 0 -3.5 Z" />
+        <circle r="1.35" className="dt-link-pin" />
+        <circle cx="12.7" r="1.35" className="dt-link-pin" />
+      </g>; })}
+    </g>
+  </g>;
+}

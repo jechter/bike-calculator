@@ -5,6 +5,7 @@
 // the total chain length stays constant as the gear changes.
 
 import { useEffect, useRef, useState } from "react";
+import { RollerChain, sprocketOutline } from "./DrivetrainParts";
 import { PALETTE } from "./GearChart";
 
 const PITCH = 12.7; // chain pitch, mm (½")
@@ -377,16 +378,22 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const wheelRef = useRef<SVGGElement>(null);
   const spiderRef = useRef<SVGGElement>(null);
   const crankRef = useRef<SVGGElement>(null);
+  const cassetteRef = useRef<SVGGElement>(null);
+  const guideRef = useRef<SVGGElement>(null);
+  const tensionRef = useRef<SVGGElement>(null);
   // Live rotation state (angle in degrees, velocity in deg/s, pivot in user
   // units); mutated in place so the rAF loop always sees the latest values.
   const spin = useRef([
     { ref: wheelRef, angle: 0, vel: 0, cx: 0, cy: 0 },
     { ref: spiderRef, angle: 0, vel: 0, cx: 0, cy: 0 },
     { ref: crankRef, angle: 0, vel: 0, cx: 0, cy: 0 },
+    { ref: cassetteRef, angle: 0, vel: 0, cx: 0, cy: 0 },
+    { ref: guideRef, angle: 0, vel: 0, cx: 0, cy: 0 },
+    { ref: tensionRef, angle: 0, vel: 0, cx: 0, cy: 0 },
   ]);
   // Refresh velocities/pivots each render (CCW = negative). Angles are left
   // untouched so speed changes never restart the spin.
-  const [w, s, c] = spin.current;
+  const [w, s, c, cassette] = spin.current;
   const stopped = reduceMotion || playMode === "paused";
   w.vel = stopped ? 0 : -360 / cogPeriod;
   w.cx = R.x;
@@ -397,6 +404,16 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   c.vel = stopped ? 0 : -360 / crankPeriod;
   c.cx = F.x;
   c.cy = F.y;
+  cassette.vel = stopped ? 0 : -360 / (chainringPeriod * props.activeCog / props.activeChainring);
+  cassette.cx = R.x;
+  cassette.cy = R.y;
+  // The chain snakes around opposite sides of the two 9T jockey wheels.
+  // Their speed depends on chain travel, not the rear wheel / internal hub.
+  spin.current.slice(4).forEach((pulley, i) => {
+    pulley.vel = stopped ? 0 : (i === 0 ? 1 : -1) * 360 * props.activeChainring / (9 * chainringPeriod);
+    pulley.cx = pulleys[i]?.x ?? 0;
+    pulley.cy = pulleys[i]?.y ?? 0;
+  });
   useEffect(() => {
     let raf = 0;
     let last: number | null = null;
@@ -497,32 +514,24 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             })()}
           </g>
         )}
-        {/* cassette cogs */}
-        {cs.map((c) => (
-          <circle
-            key={"c" + c}
-            cx={R.x}
-            cy={R.y}
-            r={pr(c)}
-            className={c === props.activeCog ? "dt-gear-active" : "dt-gear"}
-            style={c === props.activeCog ? { stroke: activeColor } : undefined}
-          />
-        ))}
-        {/* chainrings */}
-        {rings.map((r) => (
-          <circle
-            key={"r" + r}
-            cx={F.x}
-            cy={F.y}
-            r={pr(r)}
-            className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"}
-            style={r === props.activeChainring ? { stroke: activeColor } : undefined}
-          />
-        ))}
+        {/* Each outline has exactly the configured number of teeth. The rear
+            sprockets rotate at chain speed, independently of an internal hub. */}
+        <g ref={cassetteRef}>
+          {cs.map((c) => isBelt ? (
+            <circle key={c} cx={R.x} cy={R.y} r={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
+          ) : (
+            <path key={c} d={sprocketOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
+          ))}
+        </g>
         {/* crank spider arms (sized to the biggest ring), spinning at the ring's
             speed (CCW) — cadence normally, cadence × ratio on a gearbox. Four
             thick arms, set 45° off the crank arm so they read as a crankset. */}
         <g ref={spiderRef}>
+          {rings.map((r) => isBelt ? (
+            <circle key={r} cx={F.x} cy={F.y} r={pr(r)} className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
+          ) : (
+            <path key={r} d={sprocketOutline(r, pr(r))} data-teeth={r} data-pitch-radius={pr(r)} className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
+          ))}
           {blades(F.x, F.y, 4, rfMax - crankHalfW, 4, crankHalfW * 1.4, "dt-spider", 45)}
         </g>
         {/* rear derailleur cage + pulleys */}
@@ -531,7 +540,13 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             <line x1={pulleys[0].x} y1={pulleys[0].y} x2={pulleys[1].x} y2={pulleys[1].y} className="dt-cage" />
             {pulleys.map((p, i) => (
               <g key={"p" + i}>
-                <circle cx={p.x} cy={p.y} r={PULLEY} className="dt-pulley" />
+                <g ref={i === 0 ? guideRef : tensionRef} className="dt-jockey-wheel">
+                  <path d={sprocketOutline(9, PULLEY, p.x, p.y)} className="dt-pulley" data-teeth={9} />
+                  {[0, 120, 240].map((angle) => {
+                    const hole = onCircle(p, PULLEY * 0.5, angle * Math.PI / 180);
+                    return <circle key={angle} cx={hole.x} cy={hole.y} r={3} className="dt-jockey-cutout" />;
+                  })}
+                </g>
                 <circle cx={p.x} cy={p.y} r={2} className="dt-hub" />
               </g>
             ))}
@@ -539,7 +554,8 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
         )}
         {/* chain (or belt) */}
         {paths.map((d, i) => (
-          <path key={i} d={d} className={isBelt ? "dt-belt" : "dt-chain"} />
+          isBelt ? <path key={i} d={d} className="dt-belt" /> :
+          <RollerChain key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} />
         ))}
         {/* crankset: a single outlined crank arm out to the pedal, drawn in
             front of the chainrings and turning at the pedalling cadence — on a

@@ -330,7 +330,7 @@ describe("Drivetrain page", () => {
     });
     const activeRadii = () =>
       Array.from(container.querySelectorAll(".dt-gear-active")).map((c) =>
-        parseFloat(c.getAttribute("r") || "0"),
+        parseFloat(c.getAttribute("data-pitch-radius") || c.getAttribute("r") || "0"),
       );
     const chainRadii = activeRadii();
     expect(chainRadii.length).toBe(2); // ring + cog

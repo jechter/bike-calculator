@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { sampleMaintenance } from '../test-fixtures/maintenance';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { Maintenance } from './Maintenance';
 import { saveApiKey, loadSavedApiKey } from '../lib/intervals';
@@ -106,7 +106,7 @@ it('logs a replacement without a task and selects its bike/component after savin
   await waitFor(() => expect(log().getByRole('heading', { name: 'Replaced headset' })).toBeTruthy());
   expect(log().getAllByRole('article')).toHaveLength(1);
   expect(log().getByText('90.4 km ago')).toBeTruthy();
-  expect(screen.getByText('Maintenance saved to your account.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
   expect(log().getByRole('status', { name: 'Weekend gravel bike / Headset · 1 entry' })).toBeTruthy();
   expect(localStorage.length).toBe(0);
 });
@@ -176,7 +176,7 @@ async function openSync() {
   cleanup();
   oauthMocks.captureIntervalsLoginCallback.mockReturnValue('link');
   render(<StrictMode><Maintenance /></StrictMode>);
-  await screen.findByText('Intervals.icu connected for sign-in and mileage sync. Email-code sign-in still opens this garage.');
+  await screen.findByText('Intervals.icu connected.');
 }
 it('persists manual bikes and records, then restores without Intervals.icu or a selected filter', async () => {
   const request = vi.spyOn(globalThis, 'fetch');
@@ -186,6 +186,7 @@ it('persists manual bikes and records, then restores without Intervals.icu or a 
   fireEvent.change(screen.getByLabelText('Current mileage (km)'), { target: { value: '1200' } });
   fireEvent.click(screen.getByText('Save bike'));
   await screen.findByText('Tourer');
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
   fireEvent.click(screen.getByText('+ Log maintenance'));
   fireEvent.change(screen.getByLabelText('Work type'), { target: { value: 'replacement' } });
   fireEvent.click(screen.getByText('Save maintenance'));
@@ -461,7 +462,8 @@ it('confirms deleting a bike and atomically removes only that bike and its histo
   expect(screen.getByRole('form', { name: 'Edit bike' })).toBeTruthy();
   confirm.mockReturnValue(true);
   fireEvent.click(screen.getByRole('button', { name: 'Delete bike' }));
-  await screen.findByText('Bike and its maintenance history deleted from your account.');
+  await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit bike' })).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
   expect(screen.queryByRole('form', { name: 'Edit bike' })).toBeNull();
   expect(screen.queryByRole('button', { name: /^Everyday road bike. Total distance/ })).toBeNull();
   expect(log().getByRole('status', { name: 'All bikes and components · 1 entry' })).toBeTruthy();
@@ -504,7 +506,8 @@ it('preserves the current filter when deleting a different bike', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Edit bike: Everyday road bike' }));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   fireEvent.click(screen.getByRole('button', { name: 'Delete bike' }));
-  await screen.findByText('Bike and its maintenance history deleted from your account.');
+  await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit bike' })).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
   expect(log().getByRole('status', { name: 'Weekend gravel bike · 1 entry' })).toBeTruthy();
 });
 it('shows a synced bike source note only in its editor and keeps deletion warnings in confirmation', async () => {
@@ -617,7 +620,7 @@ it('revokes OAuth on explicit disconnect without deleting imported bikes or main
   const writes = account.write.mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: /^More/ }));
   fireEvent.click(screen.getByText('Disconnect Intervals.icu'));
-  await screen.findByText('Intervals.icu disconnected. Your bikes and records were kept.');
+  await screen.findByText('Intervals.icu disconnected.');
   expect(account.disconnectIntervals).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Real bike')).toBeTruthy();
   expect(log().getAllByRole('article')).toHaveLength(4);
@@ -669,6 +672,7 @@ it('restores the saved connection on reload and fetches newer mileage without an
   expect(oauthMocks.finishIntervalsLoginLink).toHaveBeenCalledTimes(firstConnects);
   expect(account.completeIntervalsLoginLink).toHaveBeenCalledTimes(1);
   expect(account.syncIntervals).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
   expect(log().getAllByRole('article')).toHaveLength(original.entries.length);
   expect(account.write.mock.calls[1][0].entries).toEqual(original.entries);
   expect(account.write.mock.calls[1][0].bikes.filter(b => b.id === 'icu:i-test:b1')).toHaveLength(1);
@@ -699,4 +703,35 @@ it('signs out without removing the saved Intervals.icu connection', async () => 
   expect(account.logout).toHaveBeenCalledTimes(1);
   expect(account.disconnectIntervals).not.toHaveBeenCalled();
   expect(await account.intervalsStatus()).toEqual({ connected: true, loginLinked: true });
+});
+
+
+it('keeps startup, manual, and five-minute mileage sync quiet while updating Last sync', async () => {
+  const timers = vi.spyOn(window, 'setInterval');
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const account = testMaintenanceAccount();
+  account.intervalsStatus.mockResolvedValue({ connected: true, loginLinked: true });
+  const incoming = { athleteId: 'i-test', name: 'Rider', synced_at: '2026-11-28T10:00:00Z', bikes: [], entries: [] };
+  account.syncIntervals.mockResolvedValue(incoming);
+  cloudMocks.restore.mockResolvedValue(account); sessionStorage.setItem('maintenance-account-v1', '{}');
+  render(<Maintenance />);
+  await screen.findByRole('region', { name: 'Performed maintenance' });
+  await waitFor(() => expect(screen.queryByText('Connecting / loading…')).toBeNull());
+  expect(account.syncIntervals).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/^Last sync:/).getAttribute('datetime')).toBe(incoming.synced_at);
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
+  incoming.synced_at = '2026-11-28T10:01:00Z';
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh mileage' }));
+  await waitFor(() => expect(screen.queryByText('Connecting / loading…')).toBeNull());
+  expect(account.syncIntervals).toHaveBeenCalledTimes(2);
+  expect(screen.getByText(/^Last sync:/).getAttribute('datetime')).toBe(incoming.synced_at);
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
+  incoming.synced_at = '2026-11-28T10:06:00Z';
+  const intervals = timers.mock.calls.filter(([, delay]) => delay === 5 * 60 * 1000);
+  const interval = intervals[intervals.length - 1]?.[0];
+  expect(typeof interval).toBe('function');
+  await act(async () => { if (typeof interval === 'function') interval(); });
+  expect(account.syncIntervals).toHaveBeenCalledTimes(3);
+  expect(screen.getByText(/^Last sync:/).getAttribute('datetime')).toBe(incoming.synced_at);
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
 });

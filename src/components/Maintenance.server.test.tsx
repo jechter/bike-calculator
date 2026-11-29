@@ -16,7 +16,7 @@ beforeEach(() => {
   mocks.logout.mockResolvedValue(undefined); mocks.send.mockResolvedValue(undefined); mocks.verify.mockResolvedValue(account);
 });
 afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); vi.restoreAllMocks(); });
-async function cloud() { sessionStorage.setItem('maintenance-account-v1', '{}'); render(<Maintenance />); await screen.findByRole('button', { name: /^Everyday road bike. Total distance/ }); await waitFor(() => expect(screen.queryByText('Connecting / loading…')).toBeNull()); }
+async function cloud() { sessionStorage.setItem('maintenance-account-v1', '{}'); render(<Maintenance />); await screen.findByRole('button', { name: /^Everyday road bike. Total distance/ }); await waitFor(() => expect(mocks.intervalsStatus).toHaveBeenCalled()); await waitFor(() => expect(screen.queryByText('Connecting / loading…')).toBeNull()); }
 it('restores an independent account without calling Intervals.icu', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch');
   await cloud();
@@ -371,7 +371,7 @@ it('does not restore an earlier remember-me choice when reloading a pending sign
   expect((screen.getByRole('checkbox', { name: /Remember me for up to 180 days/ }) as HTMLInputElement).checked).toBe(false);
 });
 
-it('dismisses sign-in notifications without clearing the code-entry step and shows later messages', async () => {
+it('keeps email instructions dismissible and signs in without a routine success banner', async () => {
   render(<Maintenance />);
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rider@example.com' } });
   fireEvent.click(screen.getByText('Send sign-in code'));
@@ -382,9 +382,9 @@ it('dismisses sign-in notifications without clearing the code-entry step and sho
   expect((code as HTMLInputElement).value).toBe('123456');
   expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('rider@example.com');
   fireEvent.click(screen.getByText('Verify code'));
-  await screen.findByText('Signed in. Your bikes and maintenance are saved to your cloud account.');
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
-  expect(screen.queryByText('Signed in. Your bikes and maintenance are saved to your cloud account.')).toBeNull();
+  await screen.findByRole('region', { name: 'Performed maintenance' });
+  await waitFor(() => expect(screen.queryByText('Connecting / loading…')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
   expect(screen.getByRole('region', { name: 'Performed maintenance' })).toBeTruthy();
   expect(mocks.logout).not.toHaveBeenCalled();
   expect(mocks.write).not.toHaveBeenCalled();

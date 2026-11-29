@@ -126,7 +126,6 @@ export function Maintenance() {
       store.current = account; initializedIntervalsOwner.current = null;
       setAccountEmail(account.email); setData(garage); clearFilter();
       clearPendingEmailSignIn(); setCodeSent(false); setCode('');
-      setMessage('Signed in with Intervals.icu. Email-code sign-in opens the same garage.');
     }).catch(error => { if (mounted && sessionGeneration.current === generation) setError(error instanceof Error ? error.message : 'Could not sign in with Intervals.icu. Try email sign-in.'); })
       .finally(() => { if (mounted && sessionGeneration.current === generation) { setBusy(false); setLoginReturn(null); } });
     return () => { mounted = false; };
@@ -145,7 +144,6 @@ export function Maintenance() {
     await owner.write(garage);
     if (store.current !== owner) return;
     setData(garage); setIntervalsConnected(true); setSyncOpen(false);
-    setMessage('Bike mileage synced. Manual bikes and service history were kept.');
   };
   const syncMileage = async () => {
     const owner = requireStore();
@@ -172,7 +170,7 @@ export function Maintenance() {
         const incoming = await owner.syncIntervals();
         if (mounted && store.current === owner) await importMileage(owner, incoming);
       }
-      if (linkedNow) setMessage('Intervals.icu connected for sign-in and mileage sync. Email-code sign-in still opens this garage.');
+      if (linkedNow) setMessage('Intervals.icu connected.');
     };
     void restoreConnection().catch(error => {
       if (mounted && store.current === owner) {
@@ -206,7 +204,7 @@ export function Maintenance() {
       const result = await owner.disconnectIntervals();
       if (store.current !== owner) return;
       setIntervalsConnected(false); setSyncOpen(false); cancelIntervalsLogin();
-      setMessage(result.revoked ? 'Intervals.icu disconnected. Your bikes and records were kept.' : 'The saved Intervals.icu connection was removed. Revoke this app’s access in Intervals.icu Settings → Apps; the provider could not be reached. Your bikes and records were kept.');
+      setMessage(result.revoked ? 'Intervals.icu disconnected.' : 'The saved Intervals.icu connection was removed. Revoke this app’s access in Intervals.icu Settings → Apps; the provider could not be reached. Your bikes and records were kept.');
     });
   };
   const clearSignedInState = () => {
@@ -244,7 +242,7 @@ export function Maintenance() {
     void run(async () => {
       const bike = { id: bikeEditor.id || crypto.randomUUID(), name: bikeEditor.name.trim(), distance: mileage * 1000 };
       await persistGarage({ ...data, bikes: bikeEditor.id ? data.bikes.map(b => b.id === bike.id ? bike : b) : [...data.bikes, bike] });
-      setBikeEditor(null); setMessage('Bike saved to your account.');
+      setBikeEditor(null);
     });
   };
   const deleteBike = () => {
@@ -260,7 +258,7 @@ export function Maintenance() {
       await persistGarage({ ...data, bikes, entries: data.entries.filter(entry => entry.bike_id !== target.id) });
       if (bikeId === target.id) clearFilter();
       setFormBikeId(previous => previous === target.id ? bikes[0]?.id || '' : previous);
-      setBikeEditor(null); setMessage('Bike and its maintenance history deleted from your account.');
+      setBikeEditor(null);
     });
   };
   const storeEntries = (updated: MaintenanceEntry[]) => {
@@ -297,7 +295,7 @@ export function Maintenance() {
       const updated = await requireStore().save(record, Boolean(editingId));
       storeEntries(updated);
       setBikeId(bike.id); setComponentFilter(name);
-      setFormOpen(false); setEditingId(null); setMessage('Maintenance saved to your account.');
+      setFormOpen(false); setEditingId(null);
     });
   };
   const importBackup = (event: FormEvent) => {
@@ -343,7 +341,6 @@ export function Maintenance() {
         let garage: MaintenanceData;
         try { garage = await account.loadGarage(); } catch (error) { forgetAccount(); throw error; }
         store.current = account; setAccountEmail(account.email); setData(garage); clearFilter(); clearPendingEmailSignIn(); setCode(''); setCodeSent(false);
-        setMessage('Signed in. Your bikes and maintenance are saved to your cloud account.');
       }
     }); }}><h2>Sign in</h2><p className="maintenance-fine">This page lets you track maintenance and mileage for all your bikes. You need a free account to store your maintenance data in the cloud database.</p><p className="maintenance-fine">Use Intervals.icu or enter your email address to log in or create an account.</p>
       {!codeSent && <div className="maintenance-signin-provider"><button type="button" className="maintenance-provider-button" disabled={busy} onClick={signInWithIntervals}><img className="maintenance-provider-logo" src={intervalsLogo} width={24} height={24} alt="" aria-hidden="true" />Continue with Intervals.icu</button><p className="maintenance-fine">Includes sign-in and automatic bike mileage sync.</p><p className="maintenance-signin-or">or use email</p></div>}

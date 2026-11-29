@@ -40,6 +40,7 @@ it('accepts the backend Supabase session once after a StrictMode OAuth return an
   expect(screen.getAllByRole('article')).toHaveLength(4); expect(account.syncIntervals).toHaveBeenCalledTimes(1);
   expect(account.write.mock.calls[0][0].entries).toHaveLength(4);
   expect(screen.getByRole('button', { name: 'Refresh mileage' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull();
 });
 it('keeps email login available after an unverified-email or conflicting-identity rejection', async () => {
   mocks.capture.mockReturnValue('signin'); mocks.finish.mockRejectedValue(new Error('Verify your email or sign in by email to link.'));
@@ -65,6 +66,7 @@ it('starts the unified secure authorization from Connect, without accepting a br
 it('completes authorization for the same account, enables sync, and does not replace the session or maintenance history', async () => {
   mocks.capture.mockReturnValue('link'); const account = await garage();
   expect(mocks.finishLink).toHaveBeenCalledWith(account); expect(mocks.accept).not.toHaveBeenCalled();
+  expect(screen.getByText('Intervals.icu connected.')).toBeTruthy();
   expect(account.syncIntervals).toHaveBeenCalledTimes(1); expect(account.write.mock.calls[0][0].entries).toHaveLength(4);
   fireEvent.click(screen.getByRole('button', { name: /^More/ })); expect(screen.getByText('Disconnect Intervals.icu')).toBeTruthy();
   expect(screen.queryByText('Connect Intervals.icu')).toBeNull();
@@ -79,7 +81,7 @@ it.each([false, true])('shows one connection action when connected=%s, with no i
 it('disconnects through one backend operation, keeping the session, bikes, history, and email access', async () => {
   const account = await garage(true); const writes = account.write.mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: /^More/ })); fireEvent.click(screen.getByText('Disconnect Intervals.icu'));
-  await screen.findByText('Intervals.icu disconnected. Your bikes and records were kept.'); await ready();
+  await screen.findByText('Intervals.icu disconnected.'); await ready();
   fireEvent.click(screen.getByRole('button', { name: /^More/ }));
   expect(screen.getByText('Connect Intervals.icu', { selector: 'button' })).toBeTruthy();
   expect(screen.queryByText('Disconnect Intervals.icu', { selector: 'button' })).toBeNull();

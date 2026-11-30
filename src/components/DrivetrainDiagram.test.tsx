@@ -58,6 +58,12 @@ it.each([26, 36, 48])("layers only chainrings larger than the selected %i T ring
     expect(!!ring.closest(".dt-chainrings-front")).toBe(teeth > activeChainring);
   }
   expect(container.querySelectorAll(".dt-chainring-bolt")).toHaveLength(4);
+  // In particular, the middle-ring spider on a triple must cover the chain
+  // running around the smallest ring. This applies to its blurred layer too.
+  for (const part of container.querySelectorAll(".dt-spider, .dt-chainring-bolt")) {
+    expect(part.closest(".dt-chainrings-front")).not.toBeNull();
+    expect(!!(chain.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  }
 });
 
 it.each([false, true])("blurs every rotating part at its own speed (gearbox: %s), then clears blur on pause", isGearbox => {
@@ -75,4 +81,23 @@ it.each([false, true])("blurs every rotating part at its own speed (gearbox: %s)
   fireEvent.click(getByRole("radio", { name: "Paused" }));
   for (const part of ["crank", "chainring", "cassette", "jockey"]) expect(angle(part)).toBe(0);
   expect(container.querySelectorAll("filter")).toHaveLength(0);
+});
+
+it("ends spokes and valve at the rim inside a correctly sized 700x28C tire", () => {
+  const { container } = render(<DrivetrainDiagram
+    chainrings={[50, 34]} cogs={[17]} activeChainring={50} activeCog={17}
+    chainstayMm={410} hasDerailleur cadenceRpm={90} speed={30} speedUnit="km/h"
+    wheelCircMm={2130} tireSize="700x28C"
+  />);
+  expect(container.querySelector(".dt-tire-outline")?.getAttribute("r")).toBe("339");
+  expect(container.querySelector(".dt-rim")?.getAttribute("r")).toBe("311");
+  expect(container.querySelector(".dt-rim-inner")?.getAttribute("r")).toBe("291");
+  const tire = container.querySelector(".dt-tire") as SVGCircleElement;
+  expect(Number(tire.getAttribute("r")) + Number(tire.style.strokeWidth) / 2).toBe(339);
+  expect(Number(tire.getAttribute("r")) - Number(tire.style.strokeWidth) / 2).toBe(311);
+  for (const spoke of container.querySelectorAll(".dt-wheel-spoke")) {
+    expect(Math.hypot(Number(spoke.getAttribute("x2")) - 410, Number(spoke.getAttribute("y2")))).toBeCloseTo(291);
+  }
+  const valveNut = container.querySelector("circle.dt-valve")!;
+  expect(Math.hypot(Number(valveNut.getAttribute("cx")) - 410, Number(valveNut.getAttribute("cy")))).toBeCloseTo(291);
 });

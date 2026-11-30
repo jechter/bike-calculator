@@ -760,8 +760,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dt-bolt-socket { fill: var(--text); }
 .dt-crank { fill: var(--panel); stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
 .dt-crank-pedal { fill: none; stroke: var(--muted); stroke-width: 2; }
-.dt-tire { fill: none; stroke: var(--muted); opacity: 0.18; }
-.dt-rim { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.3; }
+.dt-tire { fill: none; stroke: var(--muted); opacity: 0.12; }
+.dt-tire-outline { fill: none; stroke: var(--muted); stroke-width: 2; opacity: 0.28; }
+.dt-rim-body { fill: none; stroke: var(--muted); opacity: 0.18; }
+.dt-rim, .dt-rim-inner { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.4; }
 .dt-wheel-spoke { fill: none; stroke: var(--muted); stroke-width: 1; }
 .dt-spokes-far { opacity: 0.25; }
 .dt-spokes-near { opacity: 0.45; }

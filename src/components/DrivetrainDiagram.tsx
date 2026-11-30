@@ -75,7 +75,7 @@ function arc(c: V, r: number, a: V, b: V, cw: boolean): string {
 const pt = (p: V) => `${p.x} ${p.y}`;
 
 // Outline (stadium) around the segment p0->p1 with radius r: two parallel edges
-// capped by semicircles. Used for the hollow crank arms.
+// capped by semicircles. Used for the crank arm and valve stem.
 function capsule(p0: V, p1: V, r: number): string {
   const dx = p1.x - p0.x;
   const dy = p1.y - p0.y;
@@ -89,6 +89,11 @@ function capsule(p0: V, p1: V, r: number): string {
   // Sweep 0 so each end cap bulges outward (past the endpoint), not back over
   // the arm — the rounded corner sits outside the pedal hole.
   return `M ${pt(a)} L ${pt(b)} A ${r} ${r} 0 0 0 ${pt(c)} L ${pt(d)} A ${r} ${r} 0 0 0 ${pt(a)} Z`;
+}
+
+// A separate subpath lets even-odd filling cut a real transparent opening.
+function circleHole(c: V, r: number): string {
+  return `M ${c.x + r} ${c.y} A ${r} ${r} 0 1 0 ${c.x - r} ${c.y} A ${r} ${r} 0 1 0 ${c.x + r} ${c.y} Z`;
 }
 
 // Playback-control icons (inherit currentColor). Pause = two bars, Play = a
@@ -256,6 +261,12 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   // the largest gears and the derailleur's full downward reach.
   const rfMax = pr(rings[0]);
   const rrMax = pr(cs[0]);
+  // Leave a narrow annulus inside the tooth roots. A double mounts at its
+  // smaller ring; a triple at its middle ring, rather than the largest ring.
+  const ringInnerRadius = (teeth: number) => Math.max(pr(teeth) * 0.55, pr(teeth) - 10);
+  const spiderRadius = ringInnerRadius(rings[Math.floor(rings.length / 2)]);
+  const boltRadius = Math.min(4.5, spiderRadius * 0.12);
+  const boltCircleRadius = spiderRadius - boltRadius / 2;
   // Rear wheel drawn to scale from the rolling circumference.
   const wheelR = props.wheelCircMm > 0 ? props.wheelCircMm / (2 * Math.PI) : 0;
   const tireW = Math.max(10, wheelR * 0.05);
@@ -266,7 +277,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const topExtent = Math.max(rfMax, rrMax);
   const derailBottom = rrMax + 8 + PULLEY + CAGE + PULLEY;
   // Crank arms at true length (170 mm) and 40 mm wide (a modern Ultegra arm),
-  // drawn as a hollow outline with a pedal eye at each tip. The viewBox is
+  // drawn as an opaque arm with a pedal eye at its tip. The viewBox is
   // widened horizontally to fit the crank's reach (the diagram uses the full
   // page width), but stays vertically tight — so as the crank sweeps it's only
   // clipped top and bottom, like the wheel.
@@ -342,7 +353,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const reduceMotion =
     typeof window !== "undefined" &&
     !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  // Wide outlined spoke "blades" (rounded bars) from rInner to rOuter, evenly
+  // Solid spider "blades" (rounded bars) from rInner to rOuter, evenly
   // spaced — used for the crank spider. offsetDeg
   // rotates the whole set (the spider sits 45° off the crank arm).
   const blades = (
@@ -529,16 +540,27 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             <path key={c} d={sprocketOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
           ))}
         </g>
-        {/* crank spider arms (sized to the biggest ring), spinning at the ring's
-            speed (CCW) — cadence normally, cadence × ratio on a gearbox. Four
-            thick arms, set 45° off the crank arm so they read as a crankset. */}
+        {/* Rings, spider and four bolts rotate together, independently of the
+            crank on a bottom-bracket gearbox. */}
         <g ref={spiderRef}>
           {rings.map((r) => isBelt ? (
-            <path key={r} d={beltPulleyOutline(r, pr(r), F.x, F.y)} data-teeth={r} data-pitch-radius={pr(r)} className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
+            <path key={r} d={`${beltPulleyOutline(r, pr(r), F.x, F.y)} ${circleHole(F, ringInnerRadius(r))}`} fillRule="evenodd" data-teeth={r} data-pitch-radius={pr(r)} className={"dt-chainring " + (r === props.activeChainring ? "dt-gear-active" : "dt-gear")} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
           ) : (
-            <path key={r} d={sprocketOutline(r, pr(r))} data-teeth={r} data-pitch-radius={pr(r)} className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
+            <path key={r} d={`${sprocketOutline(r, pr(r))} ${circleHole(F, ringInnerRadius(r))}`} fillRule="evenodd" data-teeth={r} data-pitch-radius={pr(r)} className={"dt-chainring " + (r === props.activeChainring ? "dt-gear-active" : "dt-gear")} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
           ))}
-          {blades(F.x, F.y, 4, rfMax - crankHalfW, 4, crankHalfW * 1.4, "dt-spider", 45)}
+          {rings.map(r => <circle
+            key={`inner-${r}`} cx={F.x} cy={F.y} r={ringInnerRadius(r)}
+            className="dt-chainring-inner" data-teeth={r}
+            style={r === props.activeChainring ? { stroke: activeColor, opacity: 1 } : undefined}
+          />)}
+          {blades(F.x, F.y, 0, spiderRadius + 4, 4, Math.min(28, spiderRadius * 0.55), "dt-spider", 45)}
+          {[45, 135, 225, 315].map(angle => {
+            const bolt = onCircle(F, boltCircleRadius, angle * Math.PI / 180);
+            return <g key={angle} className="dt-chainring-bolt">
+              <circle cx={bolt.x} cy={bolt.y} r={boltRadius} className="dt-bolt-head" />
+              <circle cx={bolt.x} cy={bolt.y} r={boltRadius * 0.38} className="dt-bolt-socket" />
+            </g>;
+          })}
         </g>
         {/* rear derailleur cage + pulleys */}
         {pulleys.length === 2 && (
@@ -563,16 +585,17 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
           isBelt ? <ToothedBelt key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} /> :
           <RollerChain key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} />
         ))}
-        {/* crankset: a single outlined crank arm out to the pedal, drawn in
+        {/* crankset: a solid crank arm out to the pedal, drawn in
             front of the chainrings and turning at the pedalling cadence — on a
             gearbox that's independent of the geared chainring. */}
         <g ref={crankRef}>
           {/* a single crank arm from the bottom bracket out to the pedal */}
-          <path d={capsule(F, { x: F.x + crankLen, y: F.y }, crankHalfW)} className="dt-crank" />
+          <path d={`${capsule(F, { x: F.x + crankLen, y: F.y }, crankHalfW)} ${circleHole({ x: F.x + crankLen, y: F.y }, pedalR)}`} fillRule="evenodd" className="dt-crank" />
           <circle cx={F.x + crankLen} cy={F.y} r={pedalR} className="dt-crank-pedal" />
+          <circle cx={F.x} cy={F.y} r={10} className="dt-crank-screw dt-bolt-head" />
+          <circle cx={F.x} cy={F.y} r={3.5} className="dt-bolt-socket" />
         </g>
-        {/* crank spindle + rear axle */}
-        <circle cx={F.x} cy={F.y} r={3} className="dt-hub" />
+        {/* rear axle */}
         <circle cx={R.x} cy={R.y} r={3} className="dt-hub" />
         </g>
         {/* labels above the largest gear so they clear all the sprocket circles;

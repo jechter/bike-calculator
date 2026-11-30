@@ -750,9 +750,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dt-pulley { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
 .dt-cage { stroke: var(--muted); stroke-width: 4; stroke-linecap: round; }
 .dt-spoke { fill: none; stroke: var(--muted); stroke-width: 1.2; opacity: 0.45; }
-.dt-spider { fill: none; stroke: var(--muted); stroke-width: 2; opacity: 0.6; }
-.dt-crank { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; opacity: 0.7; }
-.dt-crank-pedal { fill: none; stroke: var(--muted); stroke-width: 2; opacity: 0.85; }
+.dt-chainring { fill: var(--panel); }
+.dt-gear.dt-chainring { opacity: 1; stroke-opacity: 0.55; }
+.dt-chainring-inner { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.55; }
+.dt-spider { fill: var(--muted); stroke: var(--muted); stroke-width: 2; }
+.dt-bolt-head { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
+.dt-bolt-socket { fill: var(--text); }
+.dt-crank { fill: var(--panel); stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
+.dt-crank-pedal { fill: none; stroke: var(--muted); stroke-width: 2; }
 .dt-tire { fill: none; stroke: var(--muted); opacity: 0.18; }
 .dt-rim { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.3; }
 .dt-wheel-spoke { fill: none; stroke: var(--muted); stroke-width: 1; }

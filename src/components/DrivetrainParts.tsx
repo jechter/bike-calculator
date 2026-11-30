@@ -14,10 +14,30 @@ export function sprocketOutline(teeth: number, radius: number, cx = 0, cy = 0) {
   }).join(" ") + " Z";
 }
 
-/** Sample the same closed route used by the original schematic. Keeping an even
- * number of links lets inner/outer plates alternate through the closing joint.
+/** Rounded synchronous-belt pulley profile at the existing 11 mm pitch line.
+ * Unlike roller-chain teeth, the rounded pockets receive the belt's inward teeth. */
+export function beltPulleyOutline(teeth: number, radius: number, cx = 0, cy = 0) {
+  const pitch = 2 * Math.PI / teeth;
+  const point = (angle: number, r: number) =>
+    `${cx + Math.cos(angle) * r} ${cy + Math.sin(angle) * r}`;
+  return Array.from({ length: teeth }, (_, i) => {
+    const a = i * pitch;
+    return `${i ? "L" : "M"} ${point(a - pitch * 0.5, radius - 0.5)} ` +
+      `L ${point(a - pitch * 0.3, radius - 0.5)} ` +
+      `Q ${point(a - pitch * 0.22, radius - 4)} ${point(a, radius - 4)} ` +
+      `Q ${point(a + pitch * 0.22, radius - 4)} ${point(a + pitch * 0.3, radius - 0.5)} ` +
+      `L ${point(a + pitch * 0.5, radius - 0.5)}`;
+  }).join(" ") + " Z";
+}
+
+export function ToothedBelt({ d, velocity }: { d: string; velocity: number }) {
+  return <RollerChain d={d} velocity={velocity} belt />;
+}
+
+/** Shared route renderer for chain plates or belt teeth. Keeping an even
+ * number of chain links lets inner/outer plates alternate through the closing joint.
  * SVG geometry is sampled only when the route changes, not on every frame. */
-export function RollerChain({ d, velocity }: { d: string; velocity: number }) {
+export function RollerChain({ d, velocity, belt = false }: { d: string; velocity: number; belt?: boolean }) {
   const path = useRef<SVGPathElement>(null);
   const links = useRef<SVGGElement>(null);
   const motion = useRef({ velocity, offset: 0 });
@@ -35,9 +55,9 @@ export function RollerChain({ d, velocity }: { d: string; velocity: number }) {
       const p = el.getPointAtLength(i * length / samples);
       return { x: p.x, y: p.y };
     }));
-    setCount(Math.max(4, Math.round(length / 12.7 / 2) * 2));
+    setCount(belt ? Math.max(4, Math.round(length / 11)) : Math.max(4, Math.round(length / 12.7 / 2) * 2));
     motion.current.offset = 0;
-  }, [d]);
+  }, [d, belt]);
 
   useLayoutEffect(() => {
     if (!route.length || !count) return;
@@ -52,28 +72,34 @@ export function RollerChain({ d, velocity }: { d: string; velocity: number }) {
     };
     const tick = (time: number) => {
       const m = motion.current;
-      // Velocity is in links/second. Clamp time after a background-tab pause.
+      // Velocity is in links (or belt teeth)/second. Clamp background-tab pauses.
       if (last !== undefined) m.offset = (m.offset + m.velocity * Math.min((time - last) / 1000, 0.1)) % count;
       last = time;
       Array.from(links.current?.children ?? []).forEach((el) => {
         const i = Number(el.getAttribute("data-link-index"));
         const a = point((i + m.offset) / count);
         const b = point((i + 1 + m.offset) / count);
-        const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-        el.setAttribute("transform", `translate(${a.x} ${a.y}) rotate(${angle}) scale(${Math.hypot(b.x - a.x, b.y - a.y) / 12.7} 1)`);
+        const behind = belt ? point((i + m.offset - 0.15) / count) : a;
+        const ahead = belt ? point((i + m.offset + 0.15) / count) : b;
+        const angle = Math.atan2(ahead.y - behind.y, ahead.x - behind.x) * 180 / Math.PI;
+        el.setAttribute("transform", `translate(${a.x} ${a.y}) rotate(${angle}) scale(${belt ? 1 : Math.hypot(b.x - a.x, b.y - a.y) / 12.7} 1)`);
       });
       raf = requestAnimationFrame(tick);
     };
     tick(performance.now());
     return () => cancelAnimationFrame(raf);
-  }, [route, count]);
+  }, [route, count, belt]);
 
-  return <g className="dt-roller-chain">
-    <path ref={path} d={d} className="dt-chain" visibility={route.length ? "hidden" : undefined} />
+  return <g className={belt ? "dt-toothed-belt" : "dt-roller-chain"}>
+    <path ref={path} d={d} className={belt ? "dt-belt" : "dt-chain"} visibility={!belt && route.length ? "hidden" : undefined} />
     <g ref={links}>
       {/* Paint all inner plates first, then outer plates. Route order alone
           incorrectly covers one end of each outer plate with an inner plate. */}
       {Array.from({ length: count }, (_, order) => {
+        if (belt) return <g key={order} data-link-index={order} className="dt-belt-tooth">
+          {/* Route is clockwise: positive local y points into the loop. */}
+          <path d="M -3.4 0 L -2.7 2.8 Q -2.3 4 0 4 Q 2.3 4 2.7 2.8 L 3.4 0 Z" />
+        </g>;
         const i = order < count / 2 ? order * 2 : (order - count / 2) * 2 + 1;
         return <g key={i} data-link-index={i} className={i % 2 ? "dt-link dt-link-outer" : "dt-link dt-link-inner"}>
         <path d="M 0 -3.5 C 3 -3.5 3.7 -2.2 6.35 -2.2 S 9.7 -3.5 12.7 -3.5 A 3.5 3.5 0 0 1 12.7 3.5 C 9.7 3.5 9 2.2 6.35 2.2 S 3 3.5 0 3.5 A 3.5 3.5 0 0 1 0 -3.5 Z" />

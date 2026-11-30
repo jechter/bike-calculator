@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, cleanup } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { LacedSpokes, RollerChain, sprocketOutline } from "./DrivetrainParts";
+import { LacedSpokes, RollerChain, ToothedBelt, beltPulleyOutline, sprocketOutline } from "./DrivetrainParts";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -77,4 +77,32 @@ it("integrates angular spoke exposures at speed and restores a sharp wheel when 
   expect(sharp[0].getAttribute("transform")).toBe("rotate(0 410 0)");
   rerender(<svg><LacedSpokes cx={410} cy={0} rimRadius={320} blurDegrees={1000} /></svg>);
   expect(container.querySelectorAll(".dt-spoke-exposure")).toHaveLength(41);
+});
+
+it.each([22, 50, 60])("draws %i rounded belt-pulley pockets", teeth => {
+  const d = beltPulleyOutline(teeth, teeth * 11 / (2 * Math.PI), 410, 0);
+  expect((d.match(/Q /g) ?? []).length).toBe(teeth * 2);
+  expect(d.endsWith(" Z")).toBe(true);
+  expect(d).not.toMatch(/NaN|Infinity/);
+});
+
+it("renders inward-facing belt teeth at 11 mm pitch with a continuous backing and no chain plates", () => {
+  Object.defineProperties(SVGElement.prototype, {
+    getTotalLength: { configurable: true, value: () => 1265 },
+    getPointAtLength: { configurable: true, value: (length: number) => ({ x: length, y: 0 }) },
+  });
+  try {
+    const { container } = render(<svg><ToothedBelt d="M 0 0 L 1265 0 Z" velocity={0} /></svg>);
+    // Odd tooth counts are valid for belts, unlike alternating chain plates.
+    expect(container.querySelectorAll(".dt-belt-tooth")).toHaveLength(115);
+    expect(container.querySelector(".dt-belt")?.getAttribute("visibility")).toBeNull();
+    expect(container.querySelector(".dt-link")).toBeNull();
+    const transform = container.querySelectorAll(".dt-belt-tooth")[1].getAttribute("transform")!;
+    expect(Number(transform.match(/translate\(([^ ]+)/)![1])).toBeCloseTo(11);
+    expect(transform).toContain("rotate(0)");
+    expect(container.querySelector(".dt-belt-tooth path")?.getAttribute("d")).toContain("0 4");
+  } finally {
+    Reflect.deleteProperty(SVGElement.prototype, "getTotalLength");
+    Reflect.deleteProperty(SVGElement.prototype, "getPointAtLength");
+  }
 });

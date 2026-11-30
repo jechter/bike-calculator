@@ -744,7 +744,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dt-hub { fill: var(--muted); }
 .dt-chain { fill: none; stroke: var(--text); stroke-width: 3; stroke-linejoin: round; }
 /* A carbon belt reads as a wider, smooth band rather than a chain's links. */
-.dt-belt { fill: none; stroke: var(--text); stroke-width: 5; stroke-linejoin: round; }
+.dt-belt-tooth { fill: var(--text); }
+.dt-belt { fill: none; stroke: var(--text); stroke-width: 3; stroke-linejoin: round; }
 .dt-jockey-cutout { fill: var(--muted); }
 .dt-pulley { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
 .dt-cage { stroke: var(--muted); stroke-width: 4; stroke-linecap: round; }

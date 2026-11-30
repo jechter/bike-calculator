@@ -5,7 +5,7 @@
 // the total chain length stays constant as the gear changes.
 
 import { useEffect, useRef, useState } from "react";
-import { AngularMotionBlur, LacedSpokes, RollerChain, sprocketOutline } from "./DrivetrainParts";
+import { AngularMotionBlur, LacedSpokes, RollerChain, ToothedBelt, beltPulleyOutline, sprocketOutline } from "./DrivetrainParts";
 import { PALETTE } from "./GearChart";
 
 const PITCH = 12.7; // chain pitch, mm (½")
@@ -524,7 +524,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             sprockets rotate at chain speed, independently of an internal hub. */}
         <g ref={cassetteRef}>
           {cs.map((c) => isBelt ? (
-            <circle key={c} cx={R.x} cy={R.y} r={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
+            <path key={c} d={beltPulleyOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
           ) : (
             <path key={c} d={sprocketOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
           ))}
@@ -534,7 +534,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             thick arms, set 45° off the crank arm so they read as a crankset. */}
         <g ref={spiderRef}>
           {rings.map((r) => isBelt ? (
-            <circle key={r} cx={F.x} cy={F.y} r={pr(r)} className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
+            <path key={r} d={beltPulleyOutline(r, pr(r), F.x, F.y)} data-teeth={r} data-pitch-radius={pr(r)} className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
           ) : (
             <path key={r} d={sprocketOutline(r, pr(r))} data-teeth={r} data-pitch-radius={pr(r)} className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
           ))}
@@ -560,7 +560,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
         )}
         {/* chain (or belt) */}
         {paths.map((d, i) => (
-          isBelt ? <path key={i} d={d} className="dt-belt" /> :
+          isBelt ? <ToothedBelt key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} /> :
           <RollerChain key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} />
         ))}
         {/* crankset: a single outlined crank arm out to the pedal, drawn in

@@ -388,6 +388,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   // their current angle instead of jumping back to the start.
   const wheelRef = useRef<SVGGElement>(null);
   const spiderRef = useRef<SVGGElement>(null);
+  const outerRingsRef = useRef<SVGGElement>(null);
   const crankRef = useRef<SVGGElement>(null);
   const cassetteRef = useRef<SVGGElement>(null);
   const guideRef = useRef<SVGGElement>(null);
@@ -436,6 +437,10 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
           p.angle += p.vel * dt;
           p.ref.current?.setAttribute("transform", `rotate(${p.angle} ${p.cx} ${p.cy})`);
         }
+        // Both chainring layers share the spider's exact phase, including
+        // shifts and gearbox changes; only their SVG paint order differs.
+        const ringSpin = spin.current[1];
+        outerRingsRef.current?.setAttribute("transform", `rotate(${ringSpin.angle} ${ringSpin.cx} ${ringSpin.cy})`);
       }
       last = t;
       raf = requestAnimationFrame(tick);
@@ -446,6 +451,19 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
 
   // Selected-gear color matches the chainring's line in the gear chart.
   const activeColor = PALETTE[Math.max(0, rings.indexOf(props.activeChainring)) % PALETTE.length];
+
+  // Paint inner rings first. Larger (outboard) rings sit in front of the
+  // chain when it is on a smaller ring; their open centers remain transparent.
+  const renderRings = (teeth: number[]) => [...teeth].reverse().map(r => <g key={r}>
+    <path
+      d={`${isBelt ? beltPulleyOutline(r, pr(r), F.x, F.y) : sprocketOutline(r, pr(r))} ${circleHole(F, ringInnerRadius(r))}`}
+      fillRule="evenodd" data-teeth={r} data-pitch-radius={pr(r)}
+      className={"dt-chainring " + (r === props.activeChainring ? "dt-gear-active" : "dt-gear")}
+      style={r === props.activeChainring ? { stroke: activeColor } : undefined}
+    />
+    <circle cx={F.x} cy={F.y} r={ringInnerRadius(r)} className="dt-chainring-inner" data-teeth={r}
+      style={r === props.activeChainring ? { stroke: activeColor, opacity: 1 } : undefined} />
+  </g>);
 
   // Nothing to draw (no valid gears) — keep the measured container so the
   // ResizeObserver stays attached, but skip the drivetrain itself.
@@ -535,24 +553,15 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             sprockets rotate at chain speed, independently of an internal hub. */}
         <g ref={cassetteRef}>
           {cs.map((c) => isBelt ? (
-            <path key={c} d={beltPulleyOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
+            <path key={c} d={beltPulleyOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={"dt-rear-sprocket " + (c === props.activeCog ? "dt-gear-active" : "dt-gear")} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
           ) : (
-            <path key={c} d={sprocketOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={c === props.activeCog ? "dt-gear-active" : "dt-gear"} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
+            <path key={c} d={sprocketOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={"dt-rear-sprocket " + (c === props.activeCog ? "dt-gear-active" : "dt-gear")} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
           ))}
         </g>
         {/* Rings, spider and four bolts rotate together, independently of the
             crank on a bottom-bracket gearbox. */}
         <g ref={spiderRef}>
-          {rings.map((r) => isBelt ? (
-            <path key={r} d={`${beltPulleyOutline(r, pr(r), F.x, F.y)} ${circleHole(F, ringInnerRadius(r))}`} fillRule="evenodd" data-teeth={r} data-pitch-radius={pr(r)} className={"dt-chainring " + (r === props.activeChainring ? "dt-gear-active" : "dt-gear")} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
-          ) : (
-            <path key={r} d={`${sprocketOutline(r, pr(r))} ${circleHole(F, ringInnerRadius(r))}`} fillRule="evenodd" data-teeth={r} data-pitch-radius={pr(r)} className={"dt-chainring " + (r === props.activeChainring ? "dt-gear-active" : "dt-gear")} style={r === props.activeChainring ? { stroke: activeColor } : undefined} />
-          ))}
-          {rings.map(r => <circle
-            key={`inner-${r}`} cx={F.x} cy={F.y} r={ringInnerRadius(r)}
-            className="dt-chainring-inner" data-teeth={r}
-            style={r === props.activeChainring ? { stroke: activeColor, opacity: 1 } : undefined}
-          />)}
+          {renderRings(rings.filter(r => r <= props.activeChainring))}
           {blades(F.x, F.y, 0, spiderRadius + 4, 4, Math.min(28, spiderRadius * 0.55), "dt-spider", 45)}
           {[45, 135, 225, 315].map(angle => {
             const bolt = onCircle(F, boltCircleRadius, angle * Math.PI / 180);
@@ -585,6 +594,10 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
           isBelt ? <ToothedBelt key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} /> :
           <RollerChain key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} />
         ))}
+        <g ref={outerRingsRef} className="dt-chainrings-front"
+          transform={`rotate(${spin.current[1].angle} ${F.x} ${F.y})`}>
+          {renderRings(rings.filter(r => r > props.activeChainring))}
+        </g>
         {/* crankset: a solid crank arm out to the pedal, drawn in
             front of the chainrings and turning at the pedalling cadence — on a
             gearbox that's independent of the geared chainring. */}

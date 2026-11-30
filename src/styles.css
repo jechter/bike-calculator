@@ -750,8 +750,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dt-pulley { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
 .dt-cage { stroke: var(--muted); stroke-width: 4; stroke-linecap: round; }
 .dt-spoke { fill: none; stroke: var(--muted); stroke-width: 1.2; opacity: 0.45; }
-.dt-chainring { fill: var(--panel); }
-.dt-gear.dt-chainring { opacity: 1; stroke-opacity: 0.55; }
+.dt-chainring, .dt-rear-sprocket { fill: var(--panel); }
+.dt-gear.dt-chainring, .dt-gear.dt-rear-sprocket { opacity: 1; stroke-opacity: 0.55; }
 .dt-chainring-inner { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.55; }
 .dt-spider { fill: var(--muted); stroke: var(--muted); stroke-width: 2; }
 .dt-bolt-head { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }

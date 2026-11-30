@@ -15,6 +15,8 @@ it.each([
     chainstayMm={410} hasDerailleur={false} isBelt={isBelt}
     cadenceRpm={90} speed={30} speedUnit="km/h" wheelCircMm={2111}
   />);
+  expect(container.querySelectorAll(".dt-rear-sprocket")).toHaveLength(1);
+  expect(container.querySelector(".dt-rear-sprocket")?.getAttribute("data-teeth")).toBe("22");
   const innerEdges = Array.from(container.querySelectorAll(".dt-chainring-inner"));
   expect(innerEdges).toHaveLength(chainrings.length);
   const pitch = isBelt ? 11 : 12.7;
@@ -39,4 +41,21 @@ it.each([
     expect((band.getAttribute("d")!.match(/M /g) ?? []).length).toBe(2);
   });
   expect(container.querySelector(".dt-crank-screw")?.getAttribute("r")).toBe("10");
+});
+
+it.each([26, 36, 48])("layers only chainrings larger than the selected %i T ring in front of the chain", activeChainring => {
+  const { container } = render(<DrivetrainDiagram
+    chainrings={[48, 36, 26]} cogs={[22]} activeChainring={activeChainring} activeCog={22}
+    chainstayMm={410} hasDerailleur cadenceRpm={90} speed={30} speedUnit="km/h" wheelCircMm={2111}
+  />);
+  const chain = container.querySelector(".dt-roller-chain")!;
+  const rings = Array.from(container.querySelectorAll(".dt-chainring"));
+  expect(rings).toHaveLength(3);
+  for (const ring of rings) {
+    const teeth = Number(ring.getAttribute("data-teeth"));
+    // DOCUMENT_POSITION_FOLLOWING means the chain is painted after the ring.
+    expect(!!(ring.compareDocumentPosition(chain) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(teeth <= activeChainring);
+    expect(!!ring.closest(".dt-chainrings-front")).toBe(teeth > activeChainring);
+  }
+  expect(container.querySelectorAll(".dt-chainring-bolt")).toHaveLength(4);
 });

@@ -297,7 +297,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const LAYOUT_CHAINSTAY = 500;
   const layoutRx = Math.max(LAYOUT_CHAINSTAY, chainstayMm);
   const maxX = Math.max(layoutRx + rrMax + PULLEY, crankReachX) + m;
-  const minY = -topExtent - m - 10; // room for labels
+  const minY = -topExtent - m - 14; // room for raised labels and their outline
   // Bottom must clear the lowest of: chainring, cog, and (if present) the
   // derailleur's downward reach — otherwise a big chainring gets culled in
   // single-speed/hub mode where there's no derailleur to extend the bounds.
@@ -638,10 +638,10 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
         {/* labels above the largest gear so they clear all the sprocket circles;
             drawn outside the mirror group with their x mirrored so the text
             reads normally over each (now flipped) gear */}
-        <text x={minX + maxX - F.x} y={-rfMax - 4} className="dt-label" textAnchor="middle">
+        <text x={minX + maxX - F.x} y={-rfMax - 12} className="dt-label" textAnchor="middle">
           {props.activeChainring}T
         </text>
-        <text x={minX + maxX - R.x} y={-rrMax - 4} className="dt-label" textAnchor="middle">
+        <text x={minX + maxX - R.x} y={-rrMax - 12} className="dt-label" textAnchor="middle">
           {props.activeCog}T
         </text>
       </svg>

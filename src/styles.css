@@ -742,6 +742,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dt-link-pin { fill: var(--text); stroke: var(--panel); stroke-width: 0.4; }
 .dt-gear-active { fill: none; stroke: var(--accent); stroke-width: 3; }
 .dt-hub { fill: var(--muted); }
+.dt-belt-motion-band { fill: none; stroke: var(--muted); stroke-width: 5.5; stroke-linejoin: round; }
+.dt-chain-motion-band { fill: none; stroke: var(--muted); stroke-width: 7; stroke-linejoin: round; }
 .dt-chain { fill: none; stroke: var(--text); stroke-width: 3; stroke-linejoin: round; }
 /* A carbon belt reads as a wider, smooth band rather than a chain's links. */
 .dt-belt-tooth { fill: var(--text); }

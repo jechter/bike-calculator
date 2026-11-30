@@ -408,6 +408,13 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const [w, s, c, cassette] = spin.current;
   const stopped = reduceMotion || playMode === "paused";
   const wheelBlurDegrees = stopped ? 0 : 360 / cogPeriod / 60;
+  // Match the wheel's 1/60-second exposure, but use each part's own speed.
+  // In particular, internal hubs alter wheel speed, not sprocket speed, and a
+  // bottom-bracket gearbox can rotate the chainrings independently of the crank.
+  const ringBlurDegrees = stopped ? 0 : 360 / chainringPeriod / 60;
+  const crankBlurDegrees = stopped ? 0 : 360 / crankPeriod / 60;
+  const cassetteBlurDegrees = ringBlurDegrees * props.activeChainring / props.activeCog;
+  const jockeyBlurDegrees = ringBlurDegrees * props.activeChainring / 9;
   w.vel = stopped ? 0 : -360 / cogPeriod;
   w.cx = R.x;
   w.cy = R.y;
@@ -552,15 +559,18 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
         {/* Each outline has exactly the configured number of teeth. The rear
             sprockets rotate at chain speed, independently of an internal hub. */}
         <g ref={cassetteRef}>
+          <AngularMotionBlur cx={R.x} cy={R.y} blurDegrees={cassetteBlurDegrees} preserveOpacity exposureClassName="dt-cassette-exposure">
           {cs.map((c) => isBelt ? (
             <path key={c} d={beltPulleyOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={"dt-rear-sprocket " + (c === props.activeCog ? "dt-gear-active" : "dt-gear")} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
           ) : (
             <path key={c} d={sprocketOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={"dt-rear-sprocket " + (c === props.activeCog ? "dt-gear-active" : "dt-gear")} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
           ))}
+          </AngularMotionBlur>
         </g>
         {/* Rings, spider and four bolts rotate together, independently of the
             crank on a bottom-bracket gearbox. */}
         <g ref={spiderRef}>
+          <AngularMotionBlur cx={F.x} cy={F.y} blurDegrees={ringBlurDegrees} preserveOpacity exposureClassName="dt-chainring-exposure">
           {renderRings(rings.filter(r => r <= props.activeChainring))}
           {blades(F.x, F.y, 0, spiderRadius + 4, 4, Math.min(28, spiderRadius * 0.55), "dt-spider", 45)}
           {[45, 135, 225, 315].map(angle => {
@@ -570,6 +580,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
               <circle cx={bolt.x} cy={bolt.y} r={boltRadius * 0.38} className="dt-bolt-socket" />
             </g>;
           })}
+          </AngularMotionBlur>
         </g>
         {/* rear derailleur cage + pulleys */}
         {pulleys.length === 2 && (
@@ -578,11 +589,13 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             {pulleys.map((p, i) => (
               <g key={"p" + i}>
                 <g ref={i === 0 ? guideRef : tensionRef} className="dt-jockey-wheel">
+                  <AngularMotionBlur cx={p.x} cy={p.y} blurDegrees={jockeyBlurDegrees} preserveOpacity exposureClassName="dt-jockey-exposure">
                   <path d={sprocketOutline(9, PULLEY, p.x, p.y)} className="dt-pulley" data-teeth={9} />
                   {[0, 120, 240].map((angle) => {
                     const hole = onCircle(p, PULLEY * 0.5, angle * Math.PI / 180);
                     return <circle key={angle} cx={hole.x} cy={hole.y} r={3} className="dt-jockey-cutout" />;
                   })}
+                  </AngularMotionBlur>
                 </g>
                 <circle cx={p.x} cy={p.y} r={2} className="dt-hub" />
               </g>
@@ -596,17 +609,22 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
         ))}
         <g ref={outerRingsRef} className="dt-chainrings-front"
           transform={`rotate(${spin.current[1].angle} ${F.x} ${F.y})`}>
-          {renderRings(rings.filter(r => r > props.activeChainring))}
+          {rings.some(r => r > props.activeChainring) &&
+            <AngularMotionBlur cx={F.x} cy={F.y} blurDegrees={ringBlurDegrees} preserveOpacity exposureClassName="dt-chainring-exposure">
+              {renderRings(rings.filter(r => r > props.activeChainring))}
+            </AngularMotionBlur>}
         </g>
         {/* crankset: a solid crank arm out to the pedal, drawn in
             front of the chainrings and turning at the pedalling cadence — on a
             gearbox that's independent of the geared chainring. */}
         <g ref={crankRef}>
+          <AngularMotionBlur cx={F.x} cy={F.y} blurDegrees={crankBlurDegrees} preserveOpacity exposureClassName="dt-crank-exposure">
           {/* a single crank arm from the bottom bracket out to the pedal */}
           <path d={`${capsule(F, { x: F.x + crankLen, y: F.y }, crankHalfW)} ${circleHole({ x: F.x + crankLen, y: F.y }, pedalR)}`} fillRule="evenodd" className="dt-crank" />
           <circle cx={F.x + crankLen} cy={F.y} r={pedalR} className="dt-crank-pedal" />
           <circle cx={F.x} cy={F.y} r={10} className="dt-crank-screw dt-bolt-head" />
           <circle cx={F.x} cy={F.y} r={3.5} className="dt-bolt-socket" />
+          </AngularMotionBlur>
         </g>
         {/* rear axle */}
         <circle cx={R.x} cy={R.y} r={3} className="dt-hub" />

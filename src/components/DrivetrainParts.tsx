@@ -1,4 +1,6 @@
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { blurCanvas } from "../lib/angularBlurRaster";
+import { sampleDrivetrainRoute } from "../lib/drivetrainRoute";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 /** Stylized roller-chain tooth profile: one rounded crown per specified tooth. */
 export function sprocketOutline(teeth: number, radius: number, cx = 0, cy = 0) {
@@ -36,28 +38,39 @@ export function ToothedBelt({ d, velocity }: { d: string; velocity: number }) {
 
 /** Shared route renderer for chain plates or belt teeth. Keeping an even
  * number of chain links lets inner/outer plates alternate through the closing joint.
- * SVG geometry is sampled only when the route changes, not on every frame. */
+ * Route geometry is sampled only when the route changes, not on every frame. */
 export function RollerChain({ d, velocity, belt = false }: { d: string; velocity: number; belt?: boolean }) {
-  const path = useRef<SVGPathElement>(null);
   const links = useRef<SVGGElement>(null);
-  const motion = useRef({ velocity, offset: 0 });
+  // Velocity already includes the playback slowdown. Fade out the repeating
+  // pattern before it aliases badly at normal display refresh rates; a smooth
+  // gray band is a cheap approximation of longitudinal chain/belt motion blur.
+  const fade = Math.max(0, Math.min(1, (Math.abs(velocity) - 10) / 40));
+  const blend = 0.6 * fade * fade * (3 - 2 * fade);
+  const detailVisible = blend < 1;
+  const motion = useRef({ velocity, offset: 0, detailVisible });
   motion.current.velocity = velocity;
+  motion.current.detailVisible = detailVisible;
   const [route, setRoute] = useState<{ x: number; y: number }[]>([]);
   const [count, setCount] = useState(0);
   useLayoutEffect(() => {
-    const el = path.current;
-    // Non-browser renderers (including jsdom) do not implement SVG geometry.
-    if (!el?.getTotalLength || !el.getPointAtLength) return;
-    const length = el.getTotalLength();
-    if (!Number.isFinite(length) || length <= 0) return;
-    const samples = Math.ceil(length / 1.5);
-    setRoute(Array.from({ length: samples }, (_, i) => {
-      const p = el.getPointAtLength(i * length / samples);
-      return { x: p.x, y: p.y };
-    }));
+    const { length, points } = sampleDrivetrainRoute(d);
+    setRoute(points);
     setCount(belt ? Math.max(4, Math.round(length / 11)) : Math.max(4, Math.round(length / 12.7 / 2) * 2));
     motion.current.offset = 0;
   }, [d, belt]);
+
+  // Belt teeth face into the loop. Keep their motion band inside the belt's
+  // existing envelope rather than expanding equally outside the pitch line.
+  const motionPath = useMemo(() => {
+    if (!belt || !route.length) return d;
+    return route.map((point, i) => {
+      const before = route[(i + route.length - 1) % route.length];
+      const after = route[(i + 1) % route.length];
+      const dx = after.x - before.x, dy = after.y - before.y;
+      const length = Math.hypot(dx, dy) || 1;
+      return `${i ? "L" : "M"} ${point.x - dy / length * 1.25} ${point.y + dx / length * 1.25}`;
+    }).join(" ") + " Z";
+  }, [belt, route, d]);
 
   useLayoutEffect(() => {
     if (!route.length || !count) return;
@@ -75,7 +88,8 @@ export function RollerChain({ d, velocity, belt = false }: { d: string; velocity
       // Velocity is in links (or belt teeth)/second. Clamp background-tab pauses.
       if (last !== undefined) m.offset = (m.offset + m.velocity * Math.min((time - last) / 1000, 0.1)) % count;
       last = time;
-      Array.from(links.current?.children ?? []).forEach((el) => {
+      // At full blur there is no reason to position invisible link geometry.
+      if (m.detailVisible) Array.from(links.current?.children ?? []).forEach((el) => {
         const i = Number(el.getAttribute("data-link-index"));
         const a = point((i + m.offset) / count);
         const b = point((i + 1 + m.offset) / count);
@@ -88,11 +102,12 @@ export function RollerChain({ d, velocity, belt = false }: { d: string; velocity
     };
     tick(performance.now());
     return () => cancelAnimationFrame(raf);
-  }, [route, count, belt]);
+  }, [route, count, belt, detailVisible]);
 
-  return <g className={belt ? "dt-toothed-belt" : "dt-roller-chain"}>
-    <path ref={path} d={d} className={belt ? "dt-belt" : "dt-chain"} visibility={!belt && route.length ? "hidden" : undefined} />
-    <g ref={links}>
+  return <g className={belt ? "dt-toothed-belt" : "dt-roller-chain"} data-motion-blend={blend}>
+    <path d={d} className={belt ? "dt-belt" : "dt-chain"} visibility={!belt && route.length ? "hidden" : undefined} />
+    <path d={motionPath} className={belt ? "dt-belt-motion-band" : "dt-chain-motion-band"} opacity={blend} />
+    <g ref={links} className="dt-chain-details" opacity={1 - blend}>
       {/* Paint all inner plates first, then outer plates. Route order alone
           incorrectly covers one end of each outer plate with an inner plate. */}
       {Array.from({ length: count }, (_, order) => {
@@ -141,23 +156,137 @@ export function LacedSpokes({ cx, cy, rimRadius, blurDegrees = 0 }: {
   </g>;
 }
 
-/** Reuse the same angular exposure for wheel details such as spokes and valve. */
-export function AngularMotionBlur({ cx, cy, blurDegrees = 0, children, exposureClassName = "dt-angular-exposure" }: {
-  cx: number; cy: number; blurDegrees?: number; children: ReactNode; exposureClassName?: string;
+/** Bake angular shutter samples once, then rotate one bitmap during playback.
+ * Keeping all multi-sample compositing off the animation path is important:
+ * live SVG <use> copies and filters otherwise repaint hundreds of shapes/frame. */
+export function AngularMotionBlur({ cx, cy, blurDegrees = 0, children, exposureClassName = "dt-angular-exposure", preserveOpacity = false }: {
+  cx: number; cy: number; blurDegrees?: number; children: ReactNode; exposureClassName?: string; preserveOpacity?: boolean;
 }) {
   const id = useId();
-  // Midpoint shutter samples, normalized to avoid darkening moving details.
-  // Cap exposure consistently with the wheel's repeating lacing pattern.
+  const source = useRef<SVGGElement>(null);
   const angle = Number.isFinite(blurDegrees) ? Math.max(0, Math.min(40, blurDegrees)) : 0;
   const samples = angle < 0.5 ? 1 : Math.ceil(angle) + 1;
-  return <g data-blur-degrees={angle}>
-    <defs><g id={id}>{children}</g></defs>
-    {Array.from({ length: samples }, (_, i) => <use
-      key={i}
-      href={`#${id}`}
-      className={exposureClassName}
-      transform={`rotate(${samples === 1 ? 0 : ((i + 0.5) / samples - 0.5) * angle} ${cx} ${cy})`}
-      opacity={1 / samples}
-    />)}
+  type Texture = { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; angle: number };
+  const [raster, setRaster] = useState<Texture | null>(null);
+  const textures = useRef(new Map<string, Texture>());
+  const prepared = useRef<{ raw: string; revision: number; shape: string; box: DOMRect } | null>(null);
+  const [themeRevision, setThemeRevision] = useState(0);
+
+  useEffect(() => {
+    const refresh = () => setThemeRevision(v => v + 1);
+    const observer = new MutationObserver(refresh);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    media?.addEventListener?.("change", refresh);
+    return () => {
+      observer.disconnect(); media?.removeEventListener?.("change", refresh);
+      textures.current.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = source.current;
+    if (samples === 1 || !el?.getBBox) return;
+    let cancelled = false;
+    let image: HTMLImageElement | undefined;
+    // Yield to the next paint without a debounce gap. A prior blurred texture
+    // keeps rotating at the new speed until its replacement is ready.
+    const timer = window.setTimeout(() => {
+      const raw = el.innerHTML;
+      let snapshot = prepared.current;
+      if (!snapshot || snapshot.raw !== raw || snapshot.revision !== themeRevision) {
+        let box: DOMRect;
+        try { box = el.getBBox(); } catch { return; }
+        if (![box.x, box.y, box.width, box.height].every(Number.isFinite) || !box.width || !box.height) return;
+        const clone = el.cloneNode(true) as SVGGElement;
+        // Resolve CSS only when geometry/style changes, not on every shift in
+        // wheel speed. getComputedStyle across all 36 spokes is expensive.
+        const originals = [el, ...Array.from(el.querySelectorAll("*"))];
+        const copies = [clone, ...Array.from(clone.querySelectorAll("*"))];
+        const properties = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "opacity", "paint-order"];
+        originals.forEach((node, i) => {
+          const style = getComputedStyle(node);
+          properties.forEach(property => (copies[i] as SVGElement).style.setProperty(property, style.getPropertyValue(property)));
+        });
+        clone.id = "shape";
+        snapshot = { raw, revision: themeRevision, box, shape: new XMLSerializer().serializeToString(clone) };
+        prepared.current = snapshot;
+      }
+      const { shape, box } = snapshot;
+      const ctm = el.getScreenCTM();
+      const scale = Math.max(0.25, Math.min(3, Math.hypot(ctm?.a ?? 1, ctm?.b ?? 0) * Math.min(window.devicePixelRatio || 1, 2)));
+      const key = JSON.stringify([shape, cx, cy, angle, preserveOpacity, Math.round(scale * 10)]);
+      const cached = textures.current.get(key);
+      if (cached) {
+        // Small LRU: revisiting recent gears needs no image generation at all.
+        textures.current.delete(key); textures.current.set(key, cached);
+        setRaster(current => current === cached ? current : cached);
+        return;
+      }
+
+      // Bound the rotated samples, not the whole circle, so crank textures stay
+      // small. Padding includes antialiasing and the widest outlines.
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const exposures = Array.from({ length: samples }, (_, i) => ((i + 0.5) / samples - 0.5) * angle);
+      for (const degrees of exposures) {
+        const radians = degrees * Math.PI / 180;
+        for (const x of [box.x, box.x + box.width]) for (const y of [box.y, box.y + box.height]) {
+          const px = cx + (x - cx) * Math.cos(radians) - (y - cy) * Math.sin(radians);
+          const py = cy + (x - cx) * Math.sin(radians) + (y - cy) * Math.cos(radians);
+          minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+          minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+        }
+      }
+      minX -= 5; minY -= 5; maxX += 5; maxY += 5;
+      const width = maxX - minX, height = maxY - minY;
+      const canvas = document.createElement("canvas");
+      // Bound memory/work even on unusually large displays or extreme inputs.
+      const resolution = Math.min(scale, 1536 / Math.max(width, height));
+      canvas.width = Math.max(1, Math.ceil(width * resolution));
+      canvas.height = Math.max(1, Math.ceil(height * resolution));
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      // Only the unblurred vectors are rasterized here. The background worker
+      // samples that bitmap, rather than repainting every spoke/tooth per sample.
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="${minX} ${minY} ${width} ${height}">${shape}</svg>`;
+      image = new Image();
+      image.onload = async () => {
+        if (cancelled) return;
+        try {
+          context.drawImage(image!, 0, 0);
+          // Display the canvas directly: PNG encoding (even toBlob) forces a
+          // GPU readback on some browsers and stalls frames during shifts.
+          const blurred = await blurCanvas(canvas, exposures, (cx - minX) * canvas.width / width, (cy - minY) * canvas.height / height);
+          if (cancelled) return;
+          const texture = { canvas: blurred, x: minX, y: minY, width, height, angle };
+          textures.current.set(key, texture);
+          setRaster(texture);
+          while (textures.current.size > 4) textures.current.delete(textures.current.keys().next().value!);
+        } catch {
+          // Retain the last blurred texture if this refresh cannot be generated.
+        }
+      };
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (image) { image.onload = null; image.onerror = null; }
+    };
+  }, [children, cx, cy, angle, samples, preserveOpacity, themeRevision]);
+
+  const texture = samples > 1 ? raster : null;
+  return <g data-blur-degrees={angle} data-blur-samples={samples} data-rasterized={!!texture}>
+    <defs><g ref={source} id={id}>{children}</g></defs>
+    {texture ? <foreignObject className={exposureClassName}
+      x={texture.x} y={texture.y} width={texture.width} height={texture.height}>
+      <div style={{ width: "100%", height: "100%" }} ref={node => {
+        if (node && texture.canvas.parentNode !== node) {
+          texture.canvas.style.cssText = "display:block;width:100%;height:100%";
+          node.replaceChildren(texture.canvas);
+        }
+      }} />
+    </foreignObject> :
+      <use className={exposureClassName} href={`#${id}`} />}
   </g>;
 }

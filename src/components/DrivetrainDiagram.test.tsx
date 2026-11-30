@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { DrivetrainDiagram } from "./DrivetrainDiagram";
 
@@ -58,4 +58,21 @@ it.each([26, 36, 48])("layers only chainrings larger than the selected %i T ring
     expect(!!ring.closest(".dt-chainrings-front")).toBe(teeth > activeChainring);
   }
   expect(container.querySelectorAll(".dt-chainring-bolt")).toHaveLength(4);
+});
+
+it.each([false, true])("blurs every rotating part at its own speed (gearbox: %s), then clears blur on pause", isGearbox => {
+  const { container, getByRole } = render(<DrivetrainDiagram
+    chainrings={[50, 34]} cogs={[17]} activeChainring={50} activeCog={17}
+    chainstayMm={410} hasDerailleur cadenceRpm={90} speed={30} speedUnit="km/h" wheelCircMm={2111}
+    hubRatio={2} isGearbox={isGearbox}
+  />);
+  fireEvent.click(getByRole("radio", { name: "Realtime" }));
+  const angle = (part: string) => Number(container.querySelector(`.dt-${part}-exposure`)!.closest("[data-blur-degrees]")!.getAttribute("data-blur-degrees"));
+  expect(angle("crank")).toBeCloseTo(9);
+  expect(angle("chainring")).toBeCloseTo(isGearbox ? 18 : 9);
+  expect(angle("cassette")).toBeCloseTo(Math.min(40, (isGearbox ? 18 : 9) * 50 / 17));
+  expect(angle("jockey")).toBe(40);
+  fireEvent.click(getByRole("radio", { name: "Paused" }));
+  for (const part of ["crank", "chainring", "cassette", "jockey"]) expect(angle(part)).toBe(0);
+  expect(container.querySelectorAll("filter")).toHaveLength(0);
 });

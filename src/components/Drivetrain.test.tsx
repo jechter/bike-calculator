@@ -330,7 +330,7 @@ describe("Drivetrain page", () => {
     });
     const activeRadii = () =>
       Array.from(container.querySelectorAll(".dt-gear-active")).map((c) =>
-        parseFloat(c.getAttribute("r") || "0"),
+        parseFloat(c.getAttribute("data-pitch-radius") || c.getAttribute("r") || "0"),
       );
     const chainRadii = activeRadii();
     expect(chainRadii.length).toBe(2); // ring + cog
@@ -724,17 +724,19 @@ describe("Drivetrain page", () => {
   });
 
   it("drops the tire-size param after a manual circumference edit", () => {
-    const { getByText } = render(<Drivetrain />);
+    const { container, getByText } = render(<Drivetrain />);
     const field = getByText("Rolling circumference (mm)").closest(".field") as HTMLElement;
     const circInput = field.querySelector('input[role="spinbutton"]') as HTMLInputElement;
     fireEvent.change(circInput, { target: { value: "2200" } });
     const link = field.querySelector("a.inline-link") as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe("/tire-pressure-calculator/");
     expect(link.textContent).not.toContain("25-622");
+    expect(container.querySelector(".dt-rim")?.getAttribute("data-rim-diameter")).toBe("635");
+    expect(Number(container.querySelector(".dt-tire-outline")?.getAttribute("r"))).toBeCloseTo(2200 / (2 * Math.PI));
   });
 
   it("fills the rolling circumference from a typed tire size in the picker", () => {
-    const { getByText, getByPlaceholderText } = render(<Drivetrain />);
+    const { container, getByText, getByPlaceholderText } = render(<Drivetrain />);
     const field = getByText("Rolling circumference (mm)").closest(".field") as HTMLElement;
     const circInput = field.querySelector('input[role="spinbutton"]') as HTMLInputElement;
     expect(circInput.value).toBe("2111"); // default
@@ -745,6 +747,8 @@ describe("Drivetrain page", () => {
     // Geometric circumference: pi * (622 + 2*28) = 2130 mm.
     fireEvent.click(getByText(/Use ≈ 2130 mm/));
     expect(circInput.value).toBe("2130");
+    expect(container.querySelector(".dt-rim")?.getAttribute("data-rim-diameter")).toBe("622");
+    expect(container.querySelector(".dt-tire-outline")?.getAttribute("r")).toBe("339");
     // The Tire-calculator link now carries the picked size, in href and label.
     const link = field.querySelector("a.inline-link") as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe("/tire-pressure-calculator/?size=700x28C");

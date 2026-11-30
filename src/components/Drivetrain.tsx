@@ -1396,7 +1396,7 @@ function configFromParams(q: URLSearchParams, p: string, d: ConfigInit): ConfigI
     derailleurId: derailleur?.key ?? q.get(p + "der") ?? d.derailleurId,
     shifter,
     circ: paramNum(q.get(p + "circ"), d.circ),
-    tireSize: q.get(p + "tire") ?? d.tireSize,
+    tireSize: q.get(p + "tire") ?? (q.has(p + "circ") && paramNum(q.get(p + "circ"), d.circ) !== d.circ ? "" : d.tireSize),
   };
 }
 
@@ -2231,6 +2231,7 @@ export function Drivetrain() {
           activeCog={activeCog}
           chainstayMm={chainstay}
           wheelCircMm={focusCfg.circ}
+          tireSize={focusCfg.tireSize}
           hasDerailleur={hasDerailleur(focusCfg)}
           isBelt={belt}
           cadenceRpm={rpm}

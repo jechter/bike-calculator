@@ -4,7 +4,7 @@
 // setup a rear derailleur is simulated: the tension pulley swings on its cage so
 // the total chain length stays constant as the gear changes.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AngularMotionBlur, LacedSpokes, RollerChain, ToothedBelt, beltPulleyOutline, sprocketOutline } from "./DrivetrainParts";
 import { drivetrainWheelGeometry } from "../lib/drivetrainWheel";
 import { PALETTE } from "./GearChart";
@@ -436,6 +436,15 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
     pulley.cx = pulleys[i]?.x ?? 0;
     pulley.cy = pulleys[i]?.y ?? 0;
   });
+  // Geometry changes must update rotation pivots before paint, not on the next
+  // rAF. Keep each accumulated angle so dragging never changes rotation phase.
+  useLayoutEffect(() => {
+    for (const part of spin.current) {
+      part.ref.current?.setAttribute("transform", `rotate(${part.angle} ${part.cx} ${part.cy})`);
+    }
+    outerRingsRef.current?.setAttribute("transform", `rotate(${s.angle} ${s.cx} ${s.cy})`);
+  });
+
   useEffect(() => {
     let raf = 0;
     let last: number | null = null;

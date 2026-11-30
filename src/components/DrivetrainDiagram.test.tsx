@@ -101,3 +101,22 @@ it("ends spokes and valve at the rim inside a correctly sized 700x28C tire", () 
   const valveNut = container.querySelector("circle.dt-valve")!;
   expect(Math.hypot(Number(valveNut.getAttribute("cx")) - 410, Number(valveNut.getAttribute("cy")))).toBeCloseTo(291);
 });
+
+it("updates rear wheel, cassette and pulley rotation pivots before painting a chainstay change", () => {
+  const view = (chainstayMm: number) => <DrivetrainDiagram
+    chainrings={[48, 36, 26]} cogs={[22]} activeChainring={26} activeCog={22}
+    chainstayMm={chainstayMm} hasDerailleur cadenceRpm={90} speed={30} speedUnit="km/h" wheelCircMm={2111}
+  />;
+  const { container, rerender } = render(view(410));
+  const previous = container.querySelector(".dt-rear-sprocket")!.closest("g[transform]")!.getAttribute("transform");
+  rerender(view(470));
+  const cassette = container.querySelector(".dt-rear-sprocket")!.closest("g[transform]")!;
+  expect(cassette.getAttribute("transform")).toBe("rotate(0 470 0)");
+  expect(cassette.getAttribute("transform")).not.toBe(previous);
+  for (const wheel of container.querySelectorAll(".dt-jockey-wheel")) {
+    const axle = wheel.parentElement!.querySelector("circle.dt-hub")!;
+    expect(wheel.getAttribute("transform")).toBe(`rotate(0 ${axle.getAttribute("cx")} ${axle.getAttribute("cy")})`);
+  }
+  const wheel = container.querySelector(".dt-tire")!.parentElement!;
+  expect(wheel.getAttribute("transform")).toBe("rotate(0 470 0)");
+});

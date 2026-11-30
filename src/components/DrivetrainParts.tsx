@@ -166,7 +166,7 @@ export function AngularMotionBlur({ cx, cy, blurDegrees = 0, children, exposureC
   const source = useRef<SVGGElement>(null);
   const angle = Number.isFinite(blurDegrees) ? Math.max(0, Math.min(40, blurDegrees)) : 0;
   const samples = angle < 0.5 ? 1 : Math.ceil(angle) + 1;
-  type Texture = { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; angle: number };
+  type Texture = { canvas: HTMLCanvasElement; cx: number; cy: number; x: number; y: number; width: number; height: number; angle: number };
   const [raster, setRaster] = useState<Texture | null>(null);
   const textures = useRef(new Map<string, Texture>());
   const prepared = useRef<{ raw: string; revision: number; shape: string; box: DOMRect } | null>(null);
@@ -258,7 +258,7 @@ export function AngularMotionBlur({ cx, cy, blurDegrees = 0, children, exposureC
           // GPU readback on some browsers and stalls frames during shifts.
           const blurred = await blurCanvas(canvas, exposures, (cx - minX) * canvas.width / width, (cy - minY) * canvas.height / height);
           if (cancelled) return;
-          const texture = { canvas: blurred, x: minX, y: minY, width, height, angle };
+          const texture = { canvas: blurred, cx, cy, x: minX, y: minY, width, height, angle };
           textures.current.set(key, texture);
           setRaster(texture);
           while (textures.current.size > 4) textures.current.delete(textures.current.keys().next().value!);
@@ -279,7 +279,9 @@ export function AngularMotionBlur({ cx, cy, blurDegrees = 0, children, exposureC
   return <g data-blur-degrees={angle} data-blur-samples={samples} data-rasterized={!!texture}>
     <defs><g ref={source} id={id}>{children}</g></defs>
     {texture ? <foreignObject className={exposureClassName}
-      x={texture.x} y={texture.y} width={texture.width} height={texture.height}>
+      // Translate the cached texture with its pivot while a refreshed texture
+      // is pending. Otherwise chainstay/cage movement briefly leaves it behind.
+      x={texture.x + cx - texture.cx} y={texture.y + cy - texture.cy} width={texture.width} height={texture.height}>
       <div style={{ width: "100%", height: "100%" }} ref={node => {
         if (node && texture.canvas.parentNode !== node) {
           texture.canvas.style.cssText = "display:block;width:100%;height:100%";

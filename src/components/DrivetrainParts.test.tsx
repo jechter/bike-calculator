@@ -117,7 +117,7 @@ it("keeps blur visible during asynchronous refreshes, reuses recent textures, an
     decode() { return Promise.resolve(); }
   });
   try {
-    const view = (angle: number) => <svg><AngularMotionBlur cx={0} cy={0} blurDegrees={angle} preserveOpacity><circle r={20} /></AngularMotionBlur></svg>;
+    const view = (angle: number, cx = 0, cy = 0) => <svg><AngularMotionBlur cx={cx} cy={cy} blurDegrees={angle} preserveOpacity><circle cx={cx} cy={cy} r={20} /></AngularMotionBlur></svg>;
     const { container, rerender } = render(view(9));
     await act(async () => { vi.advanceTimersByTime(100); });
     expect(container.querySelectorAll("canvas")).toHaveLength(1);
@@ -137,6 +137,14 @@ it("keeps blur visible during asynchronous refreshes, reuses recent textures, an
     rerender(view(9));
     await act(async () => { vi.advanceTimersByTime(100); });
     expect(drawImage).toHaveBeenCalledTimes(2); // LRU hit, no re-encode
+    const oldX = Number(container.querySelector("foreignObject")!.getAttribute("x"));
+    const oldY = Number(container.querySelector("foreignObject")!.getAttribute("y"));
+    rerender(view(9, 80, 30));
+    // Do not wait for a raster refresh: the retained bitmap must already follow
+    // both new pivot coordinates while worker preparation is still pending.
+    expect(Number(container.querySelector("foreignObject")!.getAttribute("x"))).toBeCloseTo(oldX + 80);
+    expect(Number(container.querySelector("foreignObject")!.getAttribute("y"))).toBeCloseTo(oldY + 30);
+    expect(drawImage).toHaveBeenCalledTimes(2);
     rerender(view(0));
     expect(container.querySelector("canvas")).toBeNull();
     expect(container.querySelectorAll("use")).toHaveLength(1);

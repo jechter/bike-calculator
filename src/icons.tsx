@@ -227,6 +227,19 @@ export const GenericComponentIcon = () => (
   </svg>
 );
 
+export const BarTapeIcon = () => (
+  <svg {...SVG_PROPS}>
+    <path d="M3 5h11a6 6 0 0 1 0 12h-2a2 2 0 0 0 0 4h3M5 3v4M9 3v4M13 3v4M17 5l-2 3M20 9l-3 1M20 13l-3-1M17 17l-2-3" />
+  </svg>
+);
+
+export const GripsIcon = () => (
+  <svg {...SVG_PROPS}>
+    <rect x="3" y="7" width="15" height="10" rx="2" />
+    <path d="M18 10h4M18 14h4M6 7v10M9 9v6M12 9v6M15 7v10" />
+  </svg>
+);
+
 export const SaddleIcon = () => (
   <svg {...SVG_PROPS}>
     <path d="M4 7c3 0 5 3 9 3h6a2 2 0 0 1 0 4H6a3 3 0 0 1-3-3V8a1 1 0 0 1 1-1ZM7 14l3 4h6l2-4M12 18v3" />

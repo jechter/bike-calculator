@@ -91,6 +91,18 @@
       "services": ["Cleaned rear shock", "Serviced shock air can", "Serviced shock damper", "Checked shock air pressure"]
     },
     {
+      "id": "bar-tape",
+      "names": ["Bar tape"],
+      "icon": "bar-tape",
+      "services": ["Cleaned bar tape", "Checked bar tape wear", "Rewrapped bar tape", "Checked bar end plugs"]
+    },
+    {
+      "id": "grips",
+      "names": ["Grips"],
+      "icon": "grips",
+      "services": ["Cleaned grips", "Checked grip wear", "Checked grip security", "Adjusted grip position", "Checked bar end plugs"]
+    },
+    {
       "id": "saddle",
       "names": ["Saddle"],
       "icon": "saddle",

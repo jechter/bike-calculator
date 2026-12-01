@@ -140,3 +140,21 @@ it('offers saddles, internally geared hubs, and individual batteries with separa
   });
   expect(suggestedServices('Front shifter battery')).not.toContain('Charged derailleur battery');
 });
+
+it('offers bar tape and grips with relevant services and separate histories', () => {
+  const components = [
+    ['Bar tape', 'bar-tape', 'Rewrapped bar tape'],
+    ['Grips', 'grips', 'Checked grip security'],
+  ];
+  const template = sampleMaintenance().entries[0];
+  const entries = components.map(([component], index) => ({ ...template, id: String(index), component }));
+  expect(componentNames(entries)).toEqual(['Bar tape', 'Grips']);
+  components.forEach(([name, icon, service], index) => {
+    expect(bikeComponents).toContain(name);
+    expect(componentName(` ${name.toUpperCase()} `)).toBe(name);
+    expect(getComponentType(name).icon).toBe(icon);
+    expect(suggestedServices(name)).toContain(service);
+    expect(componentHistory(entries, name).map(entry => entry.id)).toEqual([String(index)]);
+  });
+  expect(suggestedServices('Grips')).not.toContain('Rewrapped bar tape');
+});

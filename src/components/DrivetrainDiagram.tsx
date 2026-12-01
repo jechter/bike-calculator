@@ -4,7 +4,9 @@
 // setup a rear derailleur is simulated: the tension pulley swings on its cage so
 // the total chain length stays constant as the gear changes.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AngularMotionBlur, LacedSpokes, RollerChain, ToothedBelt, beltPulleyOutline, sprocketOutline } from "./DrivetrainParts";
+import { drivetrainWheelGeometry } from "../lib/drivetrainWheel";
 import { PALETTE } from "./GearChart";
 
 const PITCH = 12.7; // chain pitch, mm (½")
@@ -74,7 +76,7 @@ function arc(c: V, r: number, a: V, b: V, cw: boolean): string {
 const pt = (p: V) => `${p.x} ${p.y}`;
 
 // Outline (stadium) around the segment p0->p1 with radius r: two parallel edges
-// capped by semicircles. Used for the hollow crank arms.
+// capped by semicircles. Used for the crank arm and valve stem.
 function capsule(p0: V, p1: V, r: number): string {
   const dx = p1.x - p0.x;
   const dy = p1.y - p0.y;
@@ -88,6 +90,11 @@ function capsule(p0: V, p1: V, r: number): string {
   // Sweep 0 so each end cap bulges outward (past the endpoint), not back over
   // the arm — the rounded corner sits outside the pedal hole.
   return `M ${pt(a)} L ${pt(b)} A ${r} ${r} 0 0 0 ${pt(c)} L ${pt(d)} A ${r} ${r} 0 0 0 ${pt(a)} Z`;
+}
+
+// A separate subpath lets even-odd filling cut a real transparent opening.
+function circleHole(c: V, r: number): string {
+  return `M ${c.x + r} ${c.y} A ${r} ${r} 0 1 0 ${c.x - r} ${c.y} A ${r} ${r} 0 1 0 ${c.x + r} ${c.y} Z`;
 }
 
 // Playback-control icons (inherit currentColor). Pause = two bars, Play = a
@@ -125,7 +132,8 @@ export interface DrivetrainDiagramProps {
   cadenceRpm: number;
   speed: number; // active gear's speed in the display unit
   speedUnit: string;
-  wheelCircMm: number; // rolling circumference -> rear wheel size
+  wheelCircMm: number; // measured rolling circumference when no tire is selected
+  tireSize?: string; // selected size supplies the exact bead diameter and tire height
   /** Internally-geared-hub ratio for the active gear (1 == direct drive). The
    *  chainring/cog don't change between hub gears, so the hub ratio is what makes
    *  the wheel spin faster/slower and shifts the effective ratio. */
@@ -255,9 +263,15 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   // the largest gears and the derailleur's full downward reach.
   const rfMax = pr(rings[0]);
   const rrMax = pr(cs[0]);
-  // Rear wheel drawn to scale from the rolling circumference.
-  const wheelR = props.wheelCircMm > 0 ? props.wheelCircMm / (2 * Math.PI) : 0;
-  const tireW = Math.max(10, wheelR * 0.05);
+  // Leave a narrow annulus inside the tooth roots. A double mounts at its
+  // smaller ring; a triple at its middle ring, rather than the largest ring.
+  const ringInnerRadius = (teeth: number) => Math.max(pr(teeth) * 0.55, pr(teeth) - 10);
+  const spiderRadius = ringInnerRadius(rings[Math.floor(rings.length / 2)]);
+  const boltRadius = Math.min(4.5, spiderRadius * 0.12);
+  const boltCircleRadius = spiderRadius - boltRadius / 2;
+  // Separate the tire's outside radius, rim bead seat, and spoke/nipple edge.
+  const wheel = drivetrainWheelGeometry(props.wheelCircMm, props.tireSize);
+  const wheelR = wheel.outerRadius;
 
   // The viewBox stays focused on the drivetrain; the to-scale wheel is much
   // larger and is deliberately culled by the SVG viewport, showing only as a
@@ -265,7 +279,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const topExtent = Math.max(rfMax, rrMax);
   const derailBottom = rrMax + 8 + PULLEY + CAGE + PULLEY;
   // Crank arms at true length (170 mm) and 40 mm wide (a modern Ultegra arm),
-  // drawn as a hollow outline with a pedal eye at each tip. The viewBox is
+  // drawn as an opaque arm with a pedal eye at its tip. The viewBox is
   // widened horizontally to fit the crank's reach (the diagram uses the full
   // page width), but stays vertically tight — so as the crank sweeps it's only
   // clipped top and bottom, like the wheel.
@@ -283,7 +297,7 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const LAYOUT_CHAINSTAY = 500;
   const layoutRx = Math.max(LAYOUT_CHAINSTAY, chainstayMm);
   const maxX = Math.max(layoutRx + rrMax + PULLEY, crankReachX) + m;
-  const minY = -topExtent - m - 10; // room for labels
+  const minY = -topExtent - m - 14; // room for raised labels and their outline
   // Bottom must clear the lowest of: chainring, cog, and (if present) the
   // derailleur's downward reach — otherwise a big chainring gets culled in
   // single-speed/hub mode where there's no derailleur to extend the bounds.
@@ -341,8 +355,8 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   const reduceMotion =
     typeof window !== "undefined" &&
     !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  // Wide outlined spoke "blades" (rounded bars) from rInner to rOuter, evenly
-  // spaced — used for the crank spider and the three-spoke rear wheel. offsetDeg
+  // Solid spider "blades" (rounded bars) from rInner to rOuter, evenly
+  // spaced — used for the crank spider. offsetDeg
   // rotates the whole set (the spider sits 45° off the crank arm).
   const blades = (
     cx: number,
@@ -375,19 +389,34 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   // slo-mo change only alters its angular velocity: the crank and wheels keep
   // their current angle instead of jumping back to the start.
   const wheelRef = useRef<SVGGElement>(null);
-  const spiderRef = useRef<SVGGElement>(null);
+  const innerRingsRef = useRef<SVGGElement>(null);
+  const outerRingsRef = useRef<SVGGElement>(null);
   const crankRef = useRef<SVGGElement>(null);
+  const cassetteRef = useRef<SVGGElement>(null);
+  const guideRef = useRef<SVGGElement>(null);
+  const tensionRef = useRef<SVGGElement>(null);
   // Live rotation state (angle in degrees, velocity in deg/s, pivot in user
   // units); mutated in place so the rAF loop always sees the latest values.
   const spin = useRef([
     { ref: wheelRef, angle: 0, vel: 0, cx: 0, cy: 0 },
-    { ref: spiderRef, angle: 0, vel: 0, cx: 0, cy: 0 },
+    { ref: innerRingsRef, angle: 0, vel: 0, cx: 0, cy: 0 },
     { ref: crankRef, angle: 0, vel: 0, cx: 0, cy: 0 },
+    { ref: cassetteRef, angle: 0, vel: 0, cx: 0, cy: 0 },
+    { ref: guideRef, angle: 0, vel: 0, cx: 0, cy: 0 },
+    { ref: tensionRef, angle: 0, vel: 0, cx: 0, cy: 0 },
   ]);
   // Refresh velocities/pivots each render (CCW = negative). Angles are left
   // untouched so speed changes never restart the spin.
-  const [w, s, c] = spin.current;
+  const [w, s, c, cassette] = spin.current;
   const stopped = reduceMotion || playMode === "paused";
+  const wheelBlurDegrees = stopped ? 0 : 360 / cogPeriod / 60;
+  // Match the wheel's 1/60-second exposure, but use each part's own speed.
+  // In particular, internal hubs alter wheel speed, not sprocket speed, and a
+  // bottom-bracket gearbox can rotate the chainrings independently of the crank.
+  const ringBlurDegrees = stopped ? 0 : 360 / chainringPeriod / 60;
+  const crankBlurDegrees = stopped ? 0 : 360 / crankPeriod / 60;
+  const cassetteBlurDegrees = ringBlurDegrees * props.activeChainring / props.activeCog;
+  const jockeyBlurDegrees = ringBlurDegrees * props.activeChainring / 9;
   w.vel = stopped ? 0 : -360 / cogPeriod;
   w.cx = R.x;
   w.cy = R.y;
@@ -397,6 +426,25 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
   c.vel = stopped ? 0 : -360 / crankPeriod;
   c.cx = F.x;
   c.cy = F.y;
+  cassette.vel = stopped ? 0 : -360 / (chainringPeriod * props.activeCog / props.activeChainring);
+  cassette.cx = R.x;
+  cassette.cy = R.y;
+  // The chain snakes around opposite sides of the two 9T jockey wheels.
+  // Their speed depends on chain travel, not the rear wheel / internal hub.
+  spin.current.slice(4).forEach((pulley, i) => {
+    pulley.vel = stopped ? 0 : (i === 0 ? 1 : -1) * 360 * props.activeChainring / (9 * chainringPeriod);
+    pulley.cx = pulleys[i]?.x ?? 0;
+    pulley.cy = pulleys[i]?.y ?? 0;
+  });
+  // Geometry changes must update rotation pivots before paint, not on the next
+  // rAF. Keep each accumulated angle so dragging never changes rotation phase.
+  useLayoutEffect(() => {
+    for (const part of spin.current) {
+      part.ref.current?.setAttribute("transform", `rotate(${part.angle} ${part.cx} ${part.cy})`);
+    }
+    outerRingsRef.current?.setAttribute("transform", `rotate(${s.angle} ${s.cx} ${s.cy})`);
+  });
+
   useEffect(() => {
     let raf = 0;
     let last: number | null = null;
@@ -407,6 +455,10 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
           p.angle += p.vel * dt;
           p.ref.current?.setAttribute("transform", `rotate(${p.angle} ${p.cx} ${p.cy})`);
         }
+        // Both chainring layers and spider share the exact phase, including
+        // shifts and gearbox changes; only their SVG paint order differs.
+        const ringSpin = spin.current[1];
+        outerRingsRef.current?.setAttribute("transform", `rotate(${ringSpin.angle} ${ringSpin.cx} ${ringSpin.cy})`);
       }
       last = t;
       raf = requestAnimationFrame(tick);
@@ -417,6 +469,19 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
 
   // Selected-gear color matches the chainring's line in the gear chart.
   const activeColor = PALETTE[Math.max(0, rings.indexOf(props.activeChainring)) % PALETTE.length];
+
+  // Paint inner rings first. Larger (outboard) rings sit in front of the
+  // chain when it is on a smaller ring; their open centers remain transparent.
+  const renderRings = (teeth: number[]) => [...teeth].reverse().map(r => <g key={r}>
+    <path
+      d={`${isBelt ? beltPulleyOutline(r, pr(r), F.x, F.y) : sprocketOutline(r, pr(r))} ${circleHole(F, ringInnerRadius(r))}`}
+      fillRule="evenodd" data-teeth={r} data-pitch-radius={pr(r)}
+      className={"dt-chainring " + (r === props.activeChainring ? "dt-gear-active" : "dt-gear")}
+      style={r === props.activeChainring ? { stroke: activeColor } : undefined}
+    />
+    <circle cx={F.x} cy={F.y} r={ringInnerRadius(r)} className="dt-chainring-inner" data-teeth={r}
+      style={r === props.activeChainring ? { stroke: activeColor, opacity: 1 } : undefined} />
+  </g>);
 
   // Nothing to draw (no valid gears) — keep the measured container so the
   // ResizeObserver stays attached, but skip the drivetrain itself.
@@ -475,55 +540,53 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
         {/* rear wheel to scale (rolling circumference), spinning at wheel speed */}
         {wheelR > 0 && (
           <g ref={wheelRef}>
-            <circle cx={R.x} cy={R.y} r={wheelR - tireW / 2} className="dt-tire" style={{ strokeWidth: tireW }} />
-            <circle cx={R.x} cy={R.y} r={wheelR - tireW} className="dt-rim" />
-            {/* three-spoke design so the spin is legible */}
-            {blades(R.x, R.y, rrMax + 8, wheelR - tireW, 3, 18, "dt-wheel-spoke")}
+            <circle cx={R.x} cy={R.y} r={wheelR - wheel.tireHeight / 2} className="dt-tire" style={{ strokeWidth: wheel.tireHeight }} />
+            <circle cx={R.x} cy={R.y} r={wheelR} className="dt-tire-outline" />
+            <circle cx={R.x} cy={R.y} r={wheel.beadRadius - wheel.rimDepth / 2} className="dt-rim-body" style={{ strokeWidth: wheel.rimDepth }} />
+            <circle cx={R.x} cy={R.y} r={wheel.beadRadius} className="dt-rim" data-rim-diameter={wheel.rimDiameter} />
+            <circle cx={R.x} cy={R.y} r={wheel.spokeRadius} className="dt-rim-inner" />
+            {/* 36 spokes, laced three-cross between two hub flanges and the rim. */}
+            <LacedSpokes
+              cx={R.x} cy={R.y} rimRadius={wheel.spokeRadius}
+              // A 1/60-second shutter softens temporal aliasing at real-time
+              // wheel speeds. Paused/reduced-motion views remain fully sharp.
+              blurDegrees={wheelBlurDegrees}
+            />
             {/* tire valve: a stem on the rim (pointing at the hub) with a nut at
                 its base — an asymmetric marker that makes the wheel's rotation
                 easy to follow. Resting at 9 o'clock keeps it in the visible
                 left arc when motion is reduced. */}
             {(() => {
-              const rimBed = wheelR - tireW;
+              const rimBed = wheel.spokeRadius;
               const valveLen = Math.min(60, wheelR * 0.18);
               const base = onCircle(R, rimBed, Math.PI);
               const tip = onCircle(R, rimBed - valveLen, Math.PI);
               return (
-                <>
+                <AngularMotionBlur cx={R.x} cy={R.y} blurDegrees={wheelBlurDegrees} exposureClassName="dt-valve-exposure">
                   <path d={capsule(base, tip, 3.5)} className="dt-valve" />
                   <circle cx={base.x} cy={base.y} r={6} className="dt-valve" />
-                </>
+                </AngularMotionBlur>
               );
             })()}
           </g>
         )}
-        {/* cassette cogs */}
-        {cs.map((c) => (
-          <circle
-            key={"c" + c}
-            cx={R.x}
-            cy={R.y}
-            r={pr(c)}
-            className={c === props.activeCog ? "dt-gear-active" : "dt-gear"}
-            style={c === props.activeCog ? { stroke: activeColor } : undefined}
-          />
-        ))}
-        {/* chainrings */}
-        {rings.map((r) => (
-          <circle
-            key={"r" + r}
-            cx={F.x}
-            cy={F.y}
-            r={pr(r)}
-            className={r === props.activeChainring ? "dt-gear-active" : "dt-gear"}
-            style={r === props.activeChainring ? { stroke: activeColor } : undefined}
-          />
-        ))}
-        {/* crank spider arms (sized to the biggest ring), spinning at the ring's
-            speed (CCW) — cadence normally, cadence × ratio on a gearbox. Four
-            thick arms, set 45° off the crank arm so they read as a crankset. */}
-        <g ref={spiderRef}>
-          {blades(F.x, F.y, 4, rfMax - crankHalfW, 4, crankHalfW * 1.4, "dt-spider", 45)}
+        {/* Each outline has exactly the configured number of teeth. The rear
+            sprockets rotate at chain speed, independently of an internal hub. */}
+        <g ref={cassetteRef}>
+          <AngularMotionBlur cx={R.x} cy={R.y} blurDegrees={cassetteBlurDegrees} preserveOpacity exposureClassName="dt-cassette-exposure">
+          {cs.map((c) => isBelt ? (
+            <path key={c} d={beltPulleyOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={"dt-rear-sprocket " + (c === props.activeCog ? "dt-gear-active" : "dt-gear")} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
+          ) : (
+            <path key={c} d={sprocketOutline(c, pr(c), R.x, R.y)} data-teeth={c} data-pitch-radius={pr(c)} className={"dt-rear-sprocket " + (c === props.activeCog ? "dt-gear-active" : "dt-gear")} style={c === props.activeCog ? { stroke: activeColor } : undefined} />
+          ))}
+          </AngularMotionBlur>
+        </g>
+        {/* The selected and smaller rings sit behind the chain. Their rotation
+            is synchronized with the foreground spider and outer rings. */}
+        <g ref={innerRingsRef}>
+          <AngularMotionBlur cx={F.x} cy={F.y} blurDegrees={ringBlurDegrees} preserveOpacity exposureClassName="dt-chainring-exposure">
+          {renderRings(rings.filter(r => r <= props.activeChainring))}
+          </AngularMotionBlur>
         </g>
         {/* rear derailleur cage + pulleys */}
         {pulleys.length === 2 && (
@@ -531,7 +594,15 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
             <line x1={pulleys[0].x} y1={pulleys[0].y} x2={pulleys[1].x} y2={pulleys[1].y} className="dt-cage" />
             {pulleys.map((p, i) => (
               <g key={"p" + i}>
-                <circle cx={p.x} cy={p.y} r={PULLEY} className="dt-pulley" />
+                <g ref={i === 0 ? guideRef : tensionRef} className="dt-jockey-wheel">
+                  <AngularMotionBlur cx={p.x} cy={p.y} blurDegrees={jockeyBlurDegrees} preserveOpacity exposureClassName="dt-jockey-exposure">
+                  <path d={sprocketOutline(9, PULLEY, p.x, p.y)} className="dt-pulley" data-teeth={9} />
+                  {[0, 120, 240].map((angle) => {
+                    const hole = onCircle(p, PULLEY * 0.5, angle * Math.PI / 180);
+                    return <circle key={angle} cx={hole.x} cy={hole.y} r={3} className="dt-jockey-cutout" />;
+                  })}
+                  </AngularMotionBlur>
+                </g>
                 <circle cx={p.x} cy={p.y} r={2} className="dt-hub" />
               </g>
             ))}
@@ -539,27 +610,47 @@ export function DrivetrainDiagram(props: DrivetrainDiagramProps) {
         )}
         {/* chain (or belt) */}
         {paths.map((d, i) => (
-          <path key={i} d={d} className={isBelt ? "dt-belt" : "dt-chain"} />
+          isBelt ? <ToothedBelt key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} /> :
+          <RollerChain key={i} d={d} velocity={stopped ? 0 : -props.activeChainring / chainringPeriod} />
         ))}
-        {/* crankset: a single outlined crank arm out to the pedal, drawn in
+        {/* The spider and its bolts are always outboard of the chain, including
+            when a triple is running on its innermost chainring. */}
+        <g ref={outerRingsRef} className="dt-chainrings-front"
+          transform={`rotate(${spin.current[1].angle} ${F.x} ${F.y})`}>
+          <AngularMotionBlur cx={F.x} cy={F.y} blurDegrees={ringBlurDegrees} preserveOpacity exposureClassName="dt-chainring-exposure">
+            {renderRings(rings.filter(r => r > props.activeChainring))}
+          {blades(F.x, F.y, 0, spiderRadius + 4, 4, Math.min(28, spiderRadius * 0.55), "dt-spider", 45)}
+          {[45, 135, 225, 315].map(angle => {
+            const bolt = onCircle(F, boltCircleRadius, angle * Math.PI / 180);
+            return <g key={angle} className="dt-chainring-bolt">
+              <circle cx={bolt.x} cy={bolt.y} r={boltRadius} className="dt-bolt-head" />
+              <circle cx={bolt.x} cy={bolt.y} r={boltRadius * 0.38} className="dt-bolt-socket" />
+            </g>;
+          })}
+          </AngularMotionBlur>
+        </g>
+        {/* crankset: a solid crank arm out to the pedal, drawn in
             front of the chainrings and turning at the pedalling cadence — on a
             gearbox that's independent of the geared chainring. */}
         <g ref={crankRef}>
+          <AngularMotionBlur cx={F.x} cy={F.y} blurDegrees={crankBlurDegrees} preserveOpacity exposureClassName="dt-crank-exposure">
           {/* a single crank arm from the bottom bracket out to the pedal */}
-          <path d={capsule(F, { x: F.x + crankLen, y: F.y }, crankHalfW)} className="dt-crank" />
+          <path d={`${capsule(F, { x: F.x + crankLen, y: F.y }, crankHalfW)} ${circleHole({ x: F.x + crankLen, y: F.y }, pedalR)}`} fillRule="evenodd" className="dt-crank" />
           <circle cx={F.x + crankLen} cy={F.y} r={pedalR} className="dt-crank-pedal" />
+          <circle cx={F.x} cy={F.y} r={10} className="dt-crank-screw dt-bolt-head" />
+          <circle cx={F.x} cy={F.y} r={3.5} className="dt-bolt-socket" />
+          </AngularMotionBlur>
         </g>
-        {/* crank spindle + rear axle */}
-        <circle cx={F.x} cy={F.y} r={3} className="dt-hub" />
+        {/* rear axle */}
         <circle cx={R.x} cy={R.y} r={3} className="dt-hub" />
         </g>
         {/* labels above the largest gear so they clear all the sprocket circles;
             drawn outside the mirror group with their x mirrored so the text
             reads normally over each (now flipped) gear */}
-        <text x={minX + maxX - F.x} y={-rfMax - 4} className="dt-label" textAnchor="middle">
+        <text x={minX + maxX - F.x} y={-rfMax - 12} className="dt-label" textAnchor="middle">
           {props.activeChainring}T
         </text>
-        <text x={minX + maxX - R.x} y={-rrMax - 4} className="dt-label" textAnchor="middle">
+        <text x={minX + maxX - R.x} y={-rrMax - 12} className="dt-label" textAnchor="middle">
           {props.activeCog}T
         </text>
       </svg>
